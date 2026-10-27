@@ -8,7 +8,9 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
+import hydrogen_theme
+import center_record
 
 
 WIDTH, HEIGHT = 1920, 1080
@@ -19,6 +21,8 @@ FONT_FILES = {
     "time": "consolab.ttf",
 }
 THEME_PALETTES = {
+    "center-record": hydrogen_theme.PALETTE,
+    "hydrogen-player": hydrogen_theme.PALETTE,
     "vinyl-player": {
         "background": "#102553", "cover_start": (30, 55, 101), "cover_middle": (156, 85, 75),
         "cover_end": (228, 196, 156), "cover_ring": (255, 244, 224, 165),
@@ -201,6 +205,14 @@ class FrameRenderer:
         self.base = self._make_base()
 
     def _make_base(self) -> Image.Image:
+        if self.project.get("theme") == "center-record":
+            artwork = cover_image(self.project.get("coverData",""),self.project.get("coverTransform")) or placeholder_art("vinyl-player")
+            image,self._vinyl_art = center_record.make_base(self.project,self.use_video,artwork,self.external_vinyl_art,font)
+            return image
+        if self.project.get("theme") == "hydrogen-player":
+            self._hydrogen_rows = hydrogen_theme.prepare_lyrics(self.lyrics, parse_time, font)
+            artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or placeholder_art("hydrogen-player")
+            return hydrogen_theme.make_base(self.project, self.duration, self.use_video, artwork, font)
         if self.project.get("theme") == "vinyl-player":
             return self._make_vinyl_base()
         if self.project.get("theme") == "flow-player":
@@ -326,38 +338,36 @@ class FrameRenderer:
         return image
 
     def _make_player_base(self) -> Image.Image:
+        stops = [ImageColor.getrgb(value) for value in
+                 hydrogen_theme.normalize_settings(self.project)["hydrogenBackgroundColors"]]
+        wash = Image.new("RGBA",(480,270))
+        pixels = wash.load()
+        for y in range(270):
+            for x in range(480):
+                position = (x * 4 * WIDTH + y * 4 * HEIGHT) / (WIDTH**2 + HEIGHT**2)
+                if position < .56:
+                    first,second,amount=stops[0],stops[1],position/.56
+                else:
+                    first,second,amount=stops[1],stops[2],(position-.56)/.44
+                pixels[x,y]=tuple(round(a+(b-a)*min(1,amount)) for a,b in zip(first,second))+(204,)
+        wash=wash.resize((WIDTH,HEIGHT),Image.Resampling.BILINEAR)
         if self.use_video:
-            # The preview washes its blurred video backdrop before painting the sharp artwork.
-            # This single static overlay adds the same diagonal wash while the artwork hole stays clear.
-            wash = Image.new("RGBA", (480, 270))
-            pixels = wash.load()
-            stops = ((160, 98, 127, 107), (63, 48, 62, 77), (28, 33, 42, 153))
-            for y in range(270):
-                for x in range(480):
-                    position = (x / 479 + y / 269) / 2
-                    if position < 0.52:
-                        first, second, amount = stops[0], stops[1], position / 0.52
-                    else:
-                        first, second, amount = stops[1], stops[2], (position - 0.52) / 0.48
-                    pixels[x, y] = tuple(round(a + (b - a) * amount) for a, b in zip(first, second))
-            image = wash.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
+            image=wash
         else:
             artwork = cover_image(self.project.get("coverData", ""))
-            if artwork is None:
-                artwork = placeholder_art("flow-player")
-            ambient = ImageOps.fit(artwork, (WIDTH, HEIGHT), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(45))
-            tint = Image.new("RGBA", (WIDTH, HEIGHT), (41, 31, 43, 148))
-            image = Image.alpha_composite(ambient, tint)
-            wash = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-            wd = ImageDraw.Draw(wash)
-            wd.rectangle((0, 0, WIDTH, HEIGHT), fill=(86, 53, 75, 45))
-            image = Image.alpha_composite(image, wash)
+            ambient=Image.new("RGBA",(WIDTH,HEIGHT),(23,38,49,255))
+            if artwork is not None:
+                source=ImageOps.fit(artwork,(WIDTH,HEIGHT),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(45))
+                source=ImageEnhance.Color(source).enhance(.75)
+                ambient.alpha_composite(source)
+            image=Image.alpha_composite(ambient,wash)
 
         artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or placeholder_art("flow-player")
         draw = ImageDraw.Draw(image)
         if self.use_video:
             image.paste((0, 0, 0, 0), (94, 126, 654, 686))
         else:
+            draw.rectangle((94,126,653,685),fill=(23,38,49,255))
             artwork = artwork.resize((560, 560), Image.Resampling.LANCZOS)
             image.alpha_composite(artwork, (94, 126))
         draw = ImageDraw.Draw(image)
@@ -381,6 +391,11 @@ class FrameRenderer:
 
     def render(self, seconds: float) -> Image.Image:
         image = self.base.copy()
+        if self.project.get("theme") == "center-record":
+            return center_record.draw_frame(image,self._vinyl_art,self.project,self.lyrics,seconds,self.duration,
+                                            self.external_vinyl_art,self.use_video,font,parse_time)
+        if self.project.get("theme") == "hydrogen-player":
+            return hydrogen_theme.draw_frame(image, self._hydrogen_rows, self.project, seconds, self.duration, font, format_time)
         draw = ImageDraw.Draw(image)
         if self.project.get("theme") == "vinyl-player":
             if not self.use_video and not self.external_vinyl_art:

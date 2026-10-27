@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◉</span><div><strong>歌切制作台</strong><small>LYRIC VIDEO STUDIO</small></div></div>
     <div class="top-actions">
-      <div class="theme-picker"><span>主题</span><div class="theme-switch" role="group" aria-label="制作台主题"><button id="theme-paper" type="button" aria-pressed="true">暖纸唱片</button><button id="theme-rainy" type="button" aria-pressed="false">雨后便利店</button><button id="theme-player" type="button" aria-pressed="false">流光播放器</button><button id="theme-vinyl" type="button" aria-pressed="false">黑胶歌词</button></div></div>
+      <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="paper">暖纸唱片</option><option value="rainy-night">雨后便利店</option></select></label>
       <label class="button ghost" for="project-import">导入 JSON</label>
       <input id="project-import" type="file" accept=".json,application/json" hidden>
       <button id="project-save" class="button ghost" type="button">保存 JSON</button>
@@ -68,6 +68,21 @@
             <button id="video-reset" class="button ghost" type="button" disabled>重置位置和大小</button>
           </div>
           <p id="visual-help" class="field-note">导入视频或封面后，可在预览中的画面上拖动，并用滑杆或鼠标滚轮缩放。</p>
+        </div>
+        <div id="hydrogen-background-controls" class="hydrogen-background-controls hidden">
+          <div class="visual-controls-heading"><strong>氢音主题背景</strong><span>从当前封面或视频画面取色</span></div>
+          <label for="hydrogen-appearance">画面配色</label>
+          <select id="hydrogen-appearance" aria-label="氢音画面配色"><option value="light">浅色取色</option><option value="dark">深色取色</option></select>
+          <label for="hydrogen-brightness">背景亮度 <output id="hydrogen-brightness-value" for="hydrogen-brightness">100%</output></label>
+          <input id="hydrogen-brightness" type="range" min="0.6" max="1.4" step="0.01" value="1" aria-label="氢音背景亮度">
+          <label for="hydrogen-gradient-strength">渐变强度 <output id="hydrogen-gradient-strength-value" for="hydrogen-gradient-strength">100%</output></label>
+          <input id="hydrogen-gradient-strength" type="range" min="0" max="1" step="0.01" value="1" aria-label="氢音背景渐变强度">
+          <p class="field-note">左上角显示下方“主播 / 歌手”填写的名字；取色和背景设置会保存到 JSON，并用于导出。</p>
+        </div>
+        <div id="center-record-controls" class="vinyl-background-controls hidden">
+          <div class="visual-controls-heading"><strong>居中唱片</strong><span>背景与底边泛光来自当前封面或视频取色</span></div>
+          <div class="vinyl-speed-control"><label for="center-record-speed">唱片转速 <output id="center-record-speed-value">40 秒/圈</output></label>
+          <input id="center-record-speed" type="range" min="5" max="80" step="1" value="40" aria-label="居中唱片每圈所需秒数"></div>
         </div>
         <div id="vinyl-background-controls" class="vinyl-background-controls hidden">
           <div class="visual-controls-heading"><strong>黑胶主题背景</strong><span>仅在工作台设置</span></div>
@@ -136,6 +151,8 @@
   <script src="export-timeline.js"></script>
   <script src="recording-export.js"></script>
   <script src="vinyl-theme.js"></script>
+  <script src="hydrogen-theme.js"></script>
+  <script src="center-record.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

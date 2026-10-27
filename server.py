@@ -123,21 +123,30 @@ def compose_command(job: dict, ffmpeg: str) -> list[str]:
                 "[0:v]fps=30,format=rgba[art];"
                 "[1:v]split=2[ambient_src][sharp_src];"
                 "[ambient_src]scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,"
-                "crop=1920:1080,boxblur=24:12,eq=brightness=-0.22:saturation=0.78,"
-                "drawbox=color=0x392a3a@0.48:t=fill[ambient];"
+                "crop=1920:1080,boxblur=24:12,eq=saturation=0.75[ambient];"
                 f"[sharp_src]scale={width}:{height}:flags=lanczos,setsar=1,"
                 f"crop=643:643:{crop_x}:{crop_y},scale=560:560:flags=lanczos[sharp];"
                 "[ambient][sharp]overlay=94:126[backdrop];"
                 "[backdrop][art]overlay=0:0:shortest=1:format=auto,format=yuv420p[v]"
             )
-        elif job.get("project", {}).get("theme") == "vinyl-player":
+        elif job.get("project", {}).get("theme") in ("vinyl-player","center-record"):
             period = vinyl_seconds_per_turn(job.get("project", {}).get("vinylSecondsPerTurn"))
+            centered = job.get("project", {}).get("theme") == "center-record"
+            size,x,y = (320,800,250) if centered else (300,400,360)
             filters = (
                 "[0:v]fps=30,format=rgba[art];"
                 f"[1:v]scale={width}:{height}:flags=lanczos,setsar=1,"
-                f"crop=643:643:{crop_x}:{crop_y},scale=300:300:flags=lanczos,setpts=PTS-STARTPTS,"
-                f"rotate=2*PI*t/{period:g}:ow=300:oh=300:fillcolor=black,"
-                "pad=1920:1080:400:360:black[base];"
+                f"crop=643:643:{crop_x}:{crop_y},scale={size}:{size}:flags=lanczos,setpts=PTS-STARTPTS,"
+                f"rotate=2*PI*t/{period:g}:ow={size}:oh={size}:fillcolor=black,"
+                f"pad=1920:1080:{x}:{y}:black[base];"
+                "[base][art]overlay=0:0:shortest=1:format=auto,format=yuv420p[v]"
+            )
+        elif job.get("project", {}).get("theme") == "hydrogen-player":
+            filters = (
+                "[0:v]fps=30,format=rgba[art];"
+                f"[1:v]scale={width}:{height}:flags=lanczos,setsar=1,"
+                f"crop=643:643:{crop_x}:{crop_y},scale=420:420:flags=lanczos,"
+                "pad=1920:1080:78:130:black[base];"
                 "[base][art]overlay=0:0:shortest=1:format=auto,format=yuv420p[v]"
             )
         else:
@@ -149,13 +158,15 @@ def compose_command(job: dict, ffmpeg: str) -> list[str]:
                 "[base][art]overlay=0:0:shortest=1:format=auto,format=yuv420p[v]"
             )
     else:
-        if job.get("project", {}).get("theme") == "vinyl-player":
+        if job.get("project", {}).get("theme") in ("vinyl-player","center-record"):
             period = vinyl_seconds_per_turn(job.get("project", {}).get("vinylSecondsPerTurn"))
+            centered = job.get("project", {}).get("theme") == "center-record"
+            size,x,y = (320,800,250) if centered else (300,400,360)
             command += ["-loop", "1", "-framerate", "30", "-i", str(path / "vinyl_art.png")]
             filters = (
                 "[0:v]fps=30,format=rgba[art];"
                 f"[2:v]fps=30,format=rgba,setpts=PTS-STARTPTS,rotate=2*PI*t/{period:g}:"
-                "ow=300:oh=300:fillcolor=black,pad=1920:1080:400:360:black[cover];"
+                f"ow={size}:oh={size}:fillcolor=black,pad=1920:1080:{x}:{y}:black[cover];"
                 "[cover][art]overlay=0:0:shortest=1:format=auto,format=yuv420p[v]"
             )
         else:
@@ -230,7 +241,7 @@ def render_job(job: dict, ffmpeg: str) -> None:
     try:
         if job["state"] == "cancelled":
             return
-        external_vinyl_art = job["project"].get("theme") == "vinyl-player" and not job["use_video"]
+        external_vinyl_art = job["project"].get("theme") in ("vinyl-player","center-record") and not job["use_video"]
         renderer = FrameRenderer(job["project"], job["duration"], job["use_video"],
                                  external_vinyl_art=external_vinyl_art)
         if external_vinyl_art:

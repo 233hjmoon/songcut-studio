@@ -14,6 +14,8 @@
   const { getVideoPlacement } = window.SongcutVideoFrame;
   const { frameTimes } = window.SongcutExportTimeline;
   const vinylTheme = window.SongcutVinylTheme;
+  const hydrogenTheme = window.SongcutHydrogenTheme;
+  const centerRecord = window.SongcutCenterRecord;
   const coverFrame = { x: 92, y: 145, size: 643 };
   const THEMES = {
     paper: {
@@ -49,8 +51,14 @@
       coverStart: "#1e3765", coverMiddle: "#9c554b", coverEnd: "#e4c49c", coverRing: "rgba(255,244,224,.65)", coverText: "#fff7e9", coverBorder: "rgba(255,244,224,.70)"
     }
   };
+  THEMES["hydrogen-player"] = { ...THEMES["vinyl-player"],
+    coverStart: "#14283b", coverMiddle: "#293d4c", coverEnd: "#594636",
+    coverBorder: "rgba(239,241,243,.3)", coverText: "#eff1f3" };
+  THEMES["center-record"] = { ...THEMES["vinyl-player"] };
   const ids = [
-    "project-import", "project-save", "export-png", "export-mode", "export-video", "shutdown-studio", "theme-paper", "theme-rainy", "theme-player", "theme-vinyl", "media-input",
+    "project-import", "project-save", "export-png", "export-mode", "export-video", "shutdown-studio", "theme-select", "center-record-controls", "center-record-speed", "center-record-speed-value", "media-input",
+    "hydrogen-background-controls", "hydrogen-appearance", "hydrogen-brightness", "hydrogen-brightness-value",
+    "hydrogen-gradient-strength", "hydrogen-gradient-strength-value",
     "video-input", "video-name", "cover-input", "media-name", "cover-name", "song-title", "song-artist",
     "song-album", "song-duration", "song-tags", "song-footer", "song-description",
     "lyric-list", "line-count", "add-line", "clear-lyrics", "lyric-offset", "apply-lyric-offset", "lrc-text", "lrc-import",
@@ -83,6 +91,7 @@
       vinylBackgroundColors: [...vinylTheme.DEFAULT_GRADIENT],
       vinylBackgroundData: "",
       vinylSecondsPerTurn: 40,
+      ...hydrogenTheme.normalizeSettings(),
       theme: "paper"
     };
   }
@@ -95,7 +104,8 @@
     }
     if (value.visualSource === "cover") base.visualSource = "cover";
     if (value.lyricDisplay === "scroll") base.lyricDisplay = "scroll";
-    if (["rainy-night", "flow-player", "vinyl-player"].includes(value.theme)) base.theme = value.theme;
+    if (["rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record"].includes(value.theme)) base.theme = value.theme;
+    Object.assign(base, hydrogenTheme.normalizeSettings(value));
     if (value.vinylBackgroundMode === "custom-image") base.vinylBackgroundMode = "custom-image";
     base.vinylBackgroundColors = vinylTheme.normalizeGradientColors(value.vinylBackgroundColors);
     base.vinylSecondsPerTurn = vinylTheme.normalizeSecondsPerTurn(value.vinylSecondsPerTurn);
@@ -160,16 +170,38 @@
   function updateThemeControls() {
     const rainy = project.theme === "rainy-night";
     const player = project.theme === "flow-player";
-    const vinyl = project.theme === "vinyl-player";
+    const vinyl = ["vinyl-player", "center-record"].includes(project.theme);
+    const hydrogen = project.theme === "hydrogen-player";
     document.body.dataset.theme = project.theme;
-    document.querySelector('meta[name="theme-color"]').content = player ? "#281e27" : rainy || vinyl ? "#193654" : "#e9e6dd";
-    el["export-status"].style.color = player ? "#e0d3d4" : rainy || vinyl ? "#b7d0e8" : "#4b5f60";
-    el["theme-paper"].setAttribute("aria-pressed", String(project.theme === "paper"));
-    el["theme-rainy"].setAttribute("aria-pressed", String(rainy));
-    el["theme-player"].setAttribute("aria-pressed", String(player));
-    el["theme-vinyl"].setAttribute("aria-pressed", String(vinyl));
+    el["theme-select"].value = project.theme;
+    el["center-record-controls"].classList.toggle("hidden", project.theme !== "center-record");
+    el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
+    el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
+    document.querySelector('meta[name="theme-color"]').content = hydrogen ? "#202c38" : player ? "#281e27" : rainy || vinyl ? "#193654" : "#e9e6dd";
+    el["export-status"].style.color = hydrogen ? "#c4ced5" : player ? "#e0d3d4" : rainy || vinyl ? "#b7d0e8" : "#4b5f60";
+    updateHydrogenControls();
     updateVinylBackgroundControls();
     updateVisualControls();
+  }
+
+  function updateHydrogenControls() {
+    el["hydrogen-background-controls"].classList.toggle("hidden", project.theme !== "hydrogen-player");
+    el["hydrogen-appearance"].value = project.hydrogenAppearance;
+    for (const [id, key] of [["hydrogen-brightness", "hydrogenBrightness"], ["hydrogen-gradient-strength", "hydrogenGradientStrength"]]) {
+      el[id].value = String(project[key]);
+      el[id + "-value"].textContent = Math.round(project[key] * 100) + "%";
+    }
+  }
+
+  function refreshHydrogenPalette(reset = false) {
+    const source = videoIsSelected() ? (video.readyState >= 2 ? video : null) : coverImage;
+    if (source) {
+      try { project.hydrogenBackgroundColors = hydrogenTheme.sampleSource(source); }
+      catch (_) { return; }
+    } else if (reset) {
+      project.hydrogenBackgroundColors = [...hydrogenTheme.DEFAULT_GRADIENT];
+    } else return;
+    saveDraft();
   }
 
   function applyVisualTransform(next) {
@@ -207,7 +239,7 @@
     el["video-reset"].disabled = !adjustable;
     el["video-zoom"].value = String(transform.scale);
     el["video-zoom-value"].textContent = Math.round(transform.scale * 100) + "%";
-    const frameName = project.theme === "vinyl-player" ? "唱片中央的圆形画面" : "预览中的方形画面";
+    const frameName = ["vinyl-player", "center-record"].includes(project.theme) ? "唱片中央的圆形画面" : "预览中的方形画面";
     el["visual-help"].textContent = adjustable
       ? `在${frameName}按住拖动；图片刚好铺满时，先放大到 100% 以上再拖动。用滑杆或鼠标滚轮缩放。`
       : `导入视频或封面后，可在${frameName}上拖动，并用滑杆或鼠标滚轮缩放。`;
@@ -379,7 +411,7 @@
 
   function status(message, error = false) {
     el["export-status"].textContent = message;
-    el["export-status"].style.color = error ? "#e58f82" : (project.theme === "flow-player" ? "#e0d3d4" : ["rainy-night", "vinyl-player"].includes(project.theme) ? "#b7d0e8" : "#4b5f60");
+    el["export-status"].style.color = error ? "#e58f82" : (["hydrogen-player", "center-record"].includes(project.theme) ? "#c4ced5" : project.theme === "flow-player" ? "#e0d3d4" : ["rainy-night", "vinyl-player"].includes(project.theme) ? "#b7d0e8" : "#4b5f60");
   }
 
   function saveDraft() {
@@ -422,6 +454,7 @@
     image.onload = () => {
       if (project.coverData !== data) return;
       coverImage = image;
+      refreshHydrogenPalette();
       if (project.visualSource === "cover") applyVisualTransform(project.coverTransform);
       else drawPreview();
     };
@@ -937,7 +970,7 @@
     try {
       const availability = await exportApi("/api/status", { signal: state.controller.signal });
       if (!availability.available) throw new Error("本机找不到 FFmpeg，无法合成 MP4。请从启动脚本打开制作台。");
-      const times = fastVideo ? null : frameTimes(duration, sortedLyrics().map(line => parseTime(line.time)), 5, project.lyricDisplay === "scroll");
+      const times = fastVideo ? null : frameTimes(duration, sortedLyrics().map(line => parseTime(line.time)), 5, project.lyricDisplay === "scroll" || ["hydrogen-player","center-record"].includes(project.theme));
       const cutVideoHole = videoIsSelected();
       const placement = cutVideoHole
         ? getVideoPlacement(video.videoWidth, video.videoHeight, coverFrame.size, project.videoTransform)
@@ -1096,7 +1129,7 @@
       const scale = Math.max(backdropCanvas.width / sw, backdropCanvas.height / sh);
       const cw = backdropCanvas.width / scale;
       const ch = backdropCanvas.height / scale;
-      backdropCtx.fillStyle = "#54424f";
+      backdropCtx.fillStyle = "#172631";
       backdropCtx.fillRect(0, 0, backdropCanvas.width, backdropCanvas.height);
       backdropCtx.save();
       backdropCtx.filter = "blur(10px) saturate(.75)";
@@ -1105,27 +1138,18 @@
       ctx.save();
       ctx.drawImage(backdropCanvas, 0, 0, canvas.width, canvas.height);
       ctx.restore();
-      ctx.fillStyle = "rgba(35,25,34,.62)";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const wash = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-      wash.addColorStop(0, "rgba(160,98,127,.42)");
-      wash.addColorStop(.52, "rgba(63,48,62,.30)");
-      wash.addColorStop(1, "rgba(28,33,42,.60)");
-      ctx.fillStyle = wash;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
     } else {
-      const wash = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-      wash.addColorStop(0, "#795367");
-      wash.addColorStop(.52, "#61535d");
-      wash.addColorStop(1, "#4d5557");
-      ctx.fillStyle = wash;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const glow = ctx.createRadialGradient(430, 180, 5, 430, 180, 730);
-      glow.addColorStop(0, "rgba(255,207,207,.38)");
-      glow.addColorStop(1, "rgba(255,207,207,0)");
-      ctx.fillStyle = glow;
+      ctx.fillStyle = "#172631";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    const colors = hydrogenTheme.normalizeSettings(project).hydrogenBackgroundColors;
+    const wash = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    colors.forEach((color,index) => {
+      const rgb=color.slice(1).match(/../g).map(value=>parseInt(value,16));
+      wash.addColorStop([0,.56,1][index],"rgba("+rgb.join(",")+",.8)");
+    });
+    ctx.fillStyle = wash;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
   }
 
   function drawPlayerCanvas() {
@@ -1140,7 +1164,7 @@
     ctx.beginPath();
     ctx.roundRect(art.x, art.y, art.size, art.size, 12);
     ctx.clip();
-    ctx.fillStyle = "#3d303b";
+    ctx.fillStyle = "#172631";
     ctx.fillRect(art.x, art.y, art.size, art.size);
     ctx.translate(art.x, art.y);
     ctx.scale(art.size / coverFrame.size, art.size / coverFrame.size);
@@ -1365,6 +1389,19 @@
     const W = canvas.width;
     const H = canvas.height;
     const palette = themeColors();
+    if (project.theme === "center-record") {
+      centerRecord.draw(ctx, project, {lines: sortedLyrics(), seconds: currentTime,
+        duration: mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration, drawCover, parseTime});
+      return;
+    }
+    if (project.theme === "hydrogen-player") {
+      hydrogenTheme.draw(ctx, project, {
+        lines: sortedLyrics(), seconds: currentTime,
+        duration: mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration,
+        playing: !!mediaEl && !mediaEl.paused, drawCover, parseTime
+      });
+      return;
+    }
     if (project.theme === "flow-player") {
       drawPlayerCanvas();
       return;
@@ -1583,7 +1620,10 @@
         drawPreview();
       });
       element.addEventListener("loadeddata", () => {
-        if (element === mediaEl) drawPreview();
+        if (element === mediaEl) {
+          refreshHydrogenPalette();
+          drawPreview();
+        }
       });
       element.addEventListener("timeupdate", onTimeChange);
       element.addEventListener("seeked", () => {
@@ -1617,6 +1657,7 @@
     el["visual-source-video"].addEventListener("click", () => {
       if (mediaKind !== "video") return;
       project.visualSource = "video";
+      refreshHydrogenPalette();
       updateVisualControls();
       drawPreview();
       saveDraft();
@@ -1624,6 +1665,7 @@
     el["visual-source-cover"].addEventListener("click", () => {
       if (!project.coverData) return;
       project.visualSource = "cover";
+      refreshHydrogenPalette();
       updateVisualControls();
       drawPreview();
       saveDraft();
@@ -1633,6 +1675,7 @@
       project.visualSource = "video";
       el["cover-input"].value = "";
       loadCoverData("");
+      refreshHydrogenPalette(true);
       drawPreview();
       saveDraft();
     });
@@ -1657,10 +1700,12 @@
     };
     const activeFrame = () => project.theme === "flow-player"
       ? { x: 94, y: 126, size: 560 }
-      : project.theme === "vinyl-player" ? vinylTheme.LABEL : coverFrame;
+      : project.theme === "center-record" ? centerRecord.LABEL
+      : project.theme === "vinyl-player" ? vinylTheme.LABEL
+      : project.theme === "hydrogen-player" ? hydrogenTheme.ART : coverFrame;
     const insideCover = point => {
       const frame = activeFrame();
-      if (project.theme === "vinyl-player") {
+      if (["vinyl-player", "center-record"].includes(project.theme)) {
         return Math.hypot(point.x - frame.cx, point.y - frame.cy) <= frame.radius;
       }
       return point.x >= frame.x && point.x <= frame.x + frame.size &&
@@ -1677,7 +1722,7 @@
         id: event.pointerId, startX: point.x, startY: point.y,
         originX: transform.x, originY: transform.y,
         scale: transform.scale, frameSize: frame.size,
-        angle: project.theme === "vinyl-player"
+        angle: ["vinyl-player", "center-record"].includes(project.theme)
           ? vinylTheme.rotationAngle(currentTime, project.vinylSecondsPerTurn) : 0
       };
       canvas.setPointerCapture(event.pointerId);
@@ -1781,32 +1826,33 @@
   }
 
   function bindControls() {
+    el["hydrogen-appearance"].addEventListener("change", () => {
+      project.hydrogenAppearance = el["hydrogen-appearance"].value;
+      saveDraft();
+      drawPreview();
+    });
+    el["theme-select"].addEventListener("change", () => {
+      const next = el["theme-select"].value;
+      if (next === "hydrogen-player" && project.theme !== next) project.lyricDisplay = "scroll";
+      project.theme = next;
+      updateThemeControls(); updateLyricDisplayButtons(); saveDraft(); drawPreview();
+    });
+    el["center-record-speed"].addEventListener("input", () => {
+      project.vinylSecondsPerTurn = vinylTheme.normalizeSecondsPerTurn(el["center-record-speed"].value);
+      el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
+      drawPreview();
+    });
+    el["center-record-speed"].addEventListener("change", saveDraft);
+    for (const [id, key] of [["hydrogen-brightness", "hydrogenBrightness"], ["hydrogen-gradient-strength", "hydrogenGradientStrength"]]) {
+      el[id].addEventListener("input", () => {
+        project[key] = Number(el[id].value);
+        updateHydrogenControls();
+        saveDraft();
+        drawPreview();
+      });
+    }
     el["clear-lyrics"].addEventListener("click", clearLyrics);
     el["apply-lyric-offset"].addEventListener("click", applyLyricOffset);
-    el["theme-paper"].addEventListener("click", () => {
-      project.theme = "paper";
-      updateThemeControls();
-      saveDraft();
-      drawPreview();
-    });
-    el["theme-rainy"].addEventListener("click", () => {
-      project.theme = "rainy-night";
-      updateThemeControls();
-      saveDraft();
-      drawPreview();
-    });
-    el["theme-player"].addEventListener("click", () => {
-      project.theme = "flow-player";
-      updateThemeControls();
-      saveDraft();
-      drawPreview();
-    });
-    el["theme-vinyl"].addEventListener("click", () => {
-      project.theme = "vinyl-player";
-      updateThemeControls();
-      saveDraft();
-      drawPreview();
-    });
     el["lyric-style-timeline"].addEventListener("click", () => {
       project.lyricDisplay = "timeline";
       updateLyricDisplayButtons();

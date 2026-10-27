@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 
 from renderer import THEME_PALETTES, fit_text, font, format_time, parse_time, scroll_center_index, vinyl_seconds_per_turn
+import hydrogen_theme
+import center_record
 
 
 ASS_HEADER = """[Script Info]
@@ -56,7 +58,7 @@ def _event(events: list[str], start_cs: int, end_cs: int, text: str, layer: int 
 
 def _label(events: list[str], start_cs: int, end_cs: int, value: str, x: int, y: int,
            size: int, color, alpha: float = 1, *, bold: bool = False, font_name: str = "Microsoft YaHei",
-           alignment: int = 7, layer: int = 2, blur: float = 0) -> None:
+           alignment: int = 7, layer: int = 2, blur: float = 0, clip=None, scale: float = 1) -> None:
     if not value or alpha <= 0:
         return
     inverse_alpha = round((1 - min(1, max(0, alpha))) * 255)
@@ -64,24 +66,41 @@ def _label(events: list[str], start_cs: int, end_cs: int, value: str, x: int, y:
             f"\\b{1 if bold else 0}\\c{_ass_color(color)}\\alpha&H{inverse_alpha:02X}&")
     if blur > 0:
         tags += f"\\blur{blur:.2f}"
+    if clip:
+        tags += "\\clip(" + ",".join(str(v) for v in clip) + ")"
+    if scale != 1:
+        tags += f"\\fscx{scale*100:.2f}\\fscy{scale*100:.2f}"
     _event(events, start_cs, end_cs, "{" + tags + "}" + escape_ass(value), layer)
 
 
 def _rect(events: list[str], start_cs: int, end_cs: int, x: int, y: int,
-          width: int, height: int, color, alpha: float = 1, layer: int = 1) -> None:
+          width: int, height: int, color, alpha: float = 1, layer: int = 1, clip=None, blur: float = 0) -> None:
     if width <= 0 or height <= 0 or alpha <= 0:
         return
     inverse_alpha = round((1 - min(1, max(0, alpha))) * 255)
     tags = f"\\an7\\pos({x},{y})\\c{_ass_color(color)}\\alpha&H{inverse_alpha:02X}&\\p1"
+    if clip:
+        tags += "\\clip(" + ",".join(str(v) for v in clip) + ")"
+    if blur > 0:
+        tags += f"\\blur{blur:.2f}"
     shape = f"m 0 0 l {width} 0 {width} {height} 0 {height}"
     _event(events, start_cs, end_cs, "{" + tags + "}" + shape + "{\\p0}", layer)
 
 
 def _add_progress(events: list[str], duration_cs: int, duration: float, theme: str, colors: dict) -> None:
+    if theme == "center-record":
+        for y,height,blur,alpha in [(1073,12,14,.55),(1077,3,2,.9)]:
+            inverse_alpha=round((1-alpha)*255)
+            tags=(f"\\an7\\pos(0,{y})\\c{_ass_color(colors['progress'])}\\alpha&H{inverse_alpha:02X}&"
+                  f"\\blur{blur}\\fscx0\\t(0,{round(duration*1000)},\\fscx100)\\p1")
+            _event(events,0,duration_cs,"{"+tags+"}"+f"m 0 0 l 1920 0 1920 {height} 0 {height}"+"{\\p0}",3)
+        return
     if theme == "flow-player":
         bars = [(96, 820, 558, 3), (96, 950, 558, 4)]
     elif theme == "vinyl-player":
         bars = [(110, 946, 1700, 3)]
+    elif theme == "hydrogen-player":
+        bars = [(79, 725, 418, 15)]
     else:
         bars = [(92, 1044, 643, 3)]
     for x, y, width, height in bars:
@@ -107,6 +126,11 @@ def _add_progress(events: list[str], duration_cs: int, duration: float, theme: s
                    font_name="Consolas", layer=3)
             _label(events, start_cs, end_cs, format_time(duration), 1810, 902, 20, colors["muted"],
                    font_name="Consolas", alignment=9, layer=3)
+        elif theme == "hydrogen-player":
+            _label(events, start_cs, end_cs, format_time(second), 78, 693, 21, colors["progress"],
+                   font_name="Consolas", layer=3, bold=True)
+            _label(events, start_cs, end_cs, format_time(duration), 498, 693, 21, colors["progress"],
+                   font_name="Consolas", alignment=9, layer=3, bold=True)
         else:
             _label(events, start_cs, end_cs, format_time(second) + " / " + format_time(duration),
                    284, 1007, 22, colors["muted"], font_name="Consolas", layer=3)
@@ -209,42 +233,93 @@ def _add_vinyl_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: lis
                    colors["active_translation"] if active else colors["idle_translation"], alpha)
 
 
+def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling, palette):
+    clip = (574, 116, 1868, 1000)
+    for row in hydrogen_theme.lyric_layout(prepared, seconds, scrolling)["rows"]:
+        top = round(row["top"]-row["lift"])
+        fill_width = round(1294 * row["fill"])
+        if fill_width > 0:
+            depth = row["depth"]
+            _rect(events,start_cs,end_cs,574,top+round(10*depth),fill_width,row["height"]-10,
+                  "#000000",row["alpha"]*.45*depth,layer=0,clip=clip,blur=8*depth)
+            _rect(events,start_cs,end_cs,574,top+row["height"]-10,fill_width,round(3*depth),
+                  "#9eabb8",row["alpha"]*depth,clip=clip)
+            _rect(events, start_cs, end_cs, 574, top, fill_width, row["height"] - 10,
+                  hydrogen_theme.WHITE, row["alpha"], clip=clip)
+            _rect(events,start_cs,end_cs,574,top,fill_width,1,"#ffffff",row["alpha"]*depth,clip=clip)
+            _rect(events,start_cs,end_cs,574,top+row["height"]-11,fill_width,1,"#7e92a4",row["alpha"]*.35*depth,clip=clip)
+
+        def row_text(dark, text_clip, layer=2):
+            for index, line in enumerate(row["main"]):
+                # libass sizes YaHei by its Windows line metrics (about 1.32 em).
+                y = round(top+10+(index*34-8)*row["scale"],2)
+                _label(events, start_cs, end_cs, line, 602, y, 37,
+                       "#111820" if dark else palette["idle"], row["alpha"], bold=True, clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
+            if row["translation"]:
+                y = round(top+10+(len(row["main"])*34-4)*row["scale"],2)
+                _label(events, start_cs, end_cs, row["translation"], 602, y, 24,
+                       "#17202a" if dark else palette["sub"], row["alpha"], clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
+
+        row_text(row["fill"] == 1,clip)
+        if fill_width > 0 and row["fill"] < 1:
+            row_text(True,(574,max(116,top),574+fill_width,min(1000,top+row["height"]-10)),3)
+
+
 def write_ass(project: dict, duration: float, path: Path) -> Path:
     """Write theme-matched timed lyrics and playback indicators as one ASS file."""
     path = Path(path)
     duration_cs = max(1, round(duration * 100))
     theme = project.get("theme") if project.get("theme") in THEME_PALETTES else "paper"
     colors = THEME_PALETTES[theme]
+    hydrogen_ink = hydrogen_theme.theme_ink(project)
+    if theme == "hydrogen-player":
+        colors = {**colors,"progress":hydrogen_ink["ink"],"muted":hydrogen_ink["muted"],"empty":hydrogen_ink["muted"]}
+    if theme == "center-record":
+        colors = {**colors,"progress":center_record.accent(project)}
     lyrics = sorted(project.get("lyrics", []), key=lambda line: parse_time(line.get("time", 0)))
     times = [parse_time(line.get("time", 0)) for line in lyrics]
     scrolling = project.get("lyricDisplay") == "scroll"
+    hydrogen_rows = hydrogen_theme.prepare_lyrics(lyrics, parse_time, font) if theme == "hydrogen-player" else []
     events: list[str] = []
     _add_progress(events, duration_cs, duration, theme, colors)
     if not lyrics:
-        if theme == "flow-player":
+        if theme == "center-record":
+            pass
+        elif theme == "flow-player":
             _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 810, 480, 34, colors["empty"])
         elif theme == "vinyl-player":
             _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 527, 30, colors["empty"])
+        elif theme == "hydrogen-player":
+            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", 602, 306, 37, colors["empty"])
         else:
             _label(events, 0, duration_cs, "歌词会按照时间出现在这里", 842, 250, 30, colors["empty"])
     else:
         boundaries = {0, duration_cs}
         for index, value in enumerate(times):
-            timestamp = round(value * 100)
+            timestamp = math.ceil(value * 100 - 1e-9) if theme == "center-record" else round(value * 100)
             if 0 < timestamp < duration_cs:
                 boundaries.add(timestamp)
-            if scrolling and index > 0:
+            if theme in ("hydrogen-player","center-record") or (scrolling and index > 0):
                 for frame in range(1, 19):
-                    sample = round((value + frame / 60) * 100)
+                    sample = math.ceil((value + frame / 60) * 100 - 1e-9) if theme == "center-record" else round((value + frame / 60) * 100)
                     if 0 < sample < duration_cs:
                         boundaries.add(sample)
         ordered = sorted(boundaries)
         for start_cs, end_cs in zip(ordered, ordered[1:]):
             seconds = start_cs / 100
-            if theme == "flow-player":
+            if theme == "center-record":
+                for row in center_record.lyric_motion(lyrics,seconds,parse_time):
+                    line=row["line"]
+                    main=fit_text(line.get("text") or "（空白歌词）",font("sans",31),1400)
+                    _label(events,start_cs,end_cs,main,960,round(854+row["offset"],2),41,"#ece3e5",row["alpha"],alignment=8)
+                    sub=fit_text(line.get("translation",""),font("sans",20),1400)
+                    _label(events,start_cs,end_cs,sub,960,round(904+row["offset"],2),26,"#b8a9ae",row["alpha"],alignment=8)
+            elif theme == "flow-player":
                 _add_player_lyrics(events, start_cs, end_cs, lyrics, times, seconds, colors, scrolling)
             elif theme == "vinyl-player":
                 _add_vinyl_lyrics(events, start_cs, end_cs, lyrics, times, seconds, colors, scrolling)
+            elif theme == "hydrogen-player":
+                _add_hydrogen_lyrics(events, start_cs, end_cs, hydrogen_rows, seconds, scrolling, hydrogen_ink)
             else:
                 _add_paper_lyrics(events, start_cs, end_cs, lyrics, times, seconds, colors, scrolling)
     path.write_text(ASS_HEADER + "\n".join(events) + "\n", encoding="utf-8")
@@ -265,23 +340,33 @@ def direct_video_command(job: dict, ffmpeg: str) -> list[str]:
             f"[1:v]tpad=stop_mode=clone:stop_duration={job['duration']:.6f},fps=60,split=2[ambient_src][sharp_src];"
             "[ambient_src]scale=480:270:force_original_aspect_ratio=increase:flags=bilinear,"
             "crop=480:270,boxblur=6:2,scale=1920:1080:flags=bilinear,"
-            "eq=brightness=-0.22:saturation=0.78,"
-            "drawbox=color=0x392a3a@0.48:t=fill[ambient];"
+            "eq=saturation=0.75[ambient];"
             f"[sharp_src]scale={width}:{height}:flags=lanczos,setsar=1,"
             f"crop=643:643:{crop_x}:{crop_y},scale=560:560:flags=lanczos[sharp];"
             "[ambient][sharp]overlay=94:126[backdrop];"
             "[backdrop][art]overlay=0:0:shortest=1:format=auto[layout];"
             "[layout]ass=lyrics.ass,format=yuv420p[v]"
         )
-    elif job.get("project", {}).get("theme") == "vinyl-player":
+    elif job.get("project", {}).get("theme") in ("vinyl-player","center-record"):
         period = vinyl_seconds_per_turn(job.get("project", {}).get("vinylSecondsPerTurn"))
+        centered = job.get("project", {}).get("theme") == "center-record"
+        size,x,y = (320,800,250) if centered else (300,400,360)
         graph = (
             "[0:v]format=rgba[art];"
             f"[1:v]tpad=stop_mode=clone:stop_duration={job['duration']:.6f},fps=60,"
             f"scale={width}:{height}:flags=lanczos,setsar=1,"
-            f"crop=643:643:{crop_x}:{crop_y},scale=300:300:flags=lanczos,setpts=PTS-STARTPTS,"
-            f"rotate=2*PI*t/{period:g}:ow=300:oh=300:fillcolor=black,"
-            "pad=1920:1080:400:360:black[backdrop];"
+            f"crop=643:643:{crop_x}:{crop_y},scale={size}:{size}:flags=lanczos,setpts=PTS-STARTPTS,"
+            f"rotate=2*PI*t/{period:g}:ow={size}:oh={size}:fillcolor=black,"
+            f"pad=1920:1080:{x}:{y}:black[backdrop];"
+            "[backdrop][art]overlay=0:0:shortest=1:format=auto[layout];"
+            "[layout]ass=lyrics.ass,format=yuv420p[v]"
+        )
+    elif job.get("project", {}).get("theme") == "hydrogen-player":
+        graph = (
+            "[0:v]format=rgba[art];"
+            f"[1:v]tpad=stop_mode=clone:stop_duration={job['duration']:.6f},fps=60,scale={width}:{height}:flags=lanczos,setsar=1,"
+            f"crop=643:643:{crop_x}:{crop_y},scale=420:420:flags=lanczos,"
+            "pad=1920:1080:78:130:black[backdrop];"
             "[backdrop][art]overlay=0:0:shortest=1:format=auto[layout];"
             "[layout]ass=lyrics.ass,format=yuv420p[v]"
         )
