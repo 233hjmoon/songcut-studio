@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from renderer import FrameRenderer, parse_time, vinyl_seconds_per_turn
 from direct_video import direct_video_command, write_ass
+from layout_render import has_custom_layout
+from layout_fast_export import render_fast_job
+from pendant_export import active_pendants
 
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
@@ -200,8 +203,12 @@ def clean_job_files(job: dict, keep_output: bool = False) -> None:
     path = job["path"]
     if keep_output:
         shutil.rmtree(path / "frames", ignore_errors=True)
-        for name in ("source.media", "manifest.ffconcat", "recording.webm", "static.png", "vinyl_art.png", "lyrics.ass"):
+        for name in ("source.media", "background.media", "manifest.ffconcat", "recording.webm", "static.png", "vinyl_art.png", "lyrics.ass", "layout-encode.log", "layout-decode.log"):
             (path / name).unlink(missing_ok=True)
+        for temporary in path.glob("layout-*"):
+            if temporary.is_file(): temporary.unlink(missing_ok=True)
+        for temporary in path.glob("pendant-*.media"):
+            if temporary.is_file(): temporary.unlink(missing_ok=True)
     else:
         shutil.rmtree(path, ignore_errors=True)
 
@@ -237,6 +244,8 @@ def attach_process(job: dict, process: subprocess.Popen) -> None:
 
 
 def render_job(job: dict, ffmpeg: str) -> None:
+    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']):
+        return render_fast_job(job, ffmpeg, 30, attach_process, clean_job_files)
     output_tail: list[str] = []
     try:
         if job["state"] == "cancelled":
@@ -356,6 +365,8 @@ def convert_recording_job(job: dict, ffmpeg: str) -> None:
 
 
 def render_direct_video_job(job: dict, ffmpeg: str) -> None:
+    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']):
+        return render_fast_job(job, ffmpeg, 60, attach_process, clean_job_files)
     output_tail: list[str] = []
     try:
         if job["state"] == "cancelled":
@@ -453,7 +464,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == ["api", "status"]:
-            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 60 帧视频直合 / 逐帧合成 / 浏览器实时录制"})
+            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2})
         if len(parts) == 4 and parts[:2] in (["api", "jobs"], ["api", "recordings"], ["api", "direct-video"]):
             try:
                 job = self._job(parts)
@@ -505,6 +516,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(403, {"error": "只允许本机页面调用合成服务"})
         parts = urlparse(self.path).path.strip("/").split("/")
         try:
+            if parts == ["api", "gif-preview"]:
+                return self._convert_gif_preview()
+            if parts == ["api", "pendant-gif"]:
+                return self._decode_pendant_gif()
             if parts == ["api", "shutdown"]:
                 if origin not in {f"http://localhost:{port}", f"http://127.0.0.1:{port}"}:
                     return self._send_json(403, {"error": "只允许制作台页面关闭本机服务"})
@@ -519,6 +534,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._create_direct_video()
             if len(parts) >= 4 and parts[:2] == ["api", "jobs"]:
                 job = self._job(parts)
+                if parts[3] == "pendants" and len(parts) == 5:
+                    return self._upload_pendant(job, parts[4])
+                if parts[3] == "background" and len(parts) == 4:
+                    return self._upload_background(job)
                 if parts[3] == "media" and len(parts) == 4:
                     return self._upload_media(job)
                 if parts[3] == "finish" and len(parts) == 4:
@@ -535,10 +554,15 @@ class Handler(SimpleHTTPRequestHandler):
                 if parts[3] == "cancel" and len(parts) == 4:
                     cancel_job(job)
                     return self._send_json(200, {"state": job["state"]})
-            if len(parts) == 4 and parts[:2] == ["api", "direct-video"]:
+            if len(parts) >= 4 and parts[:2] == ["api", "direct-video"]:
                 job = self._job(parts)
                 if job.get("mode") != "direct-video":
                     raise ValueError("任务类型不匹配")
+                if parts[3] == "pendants" and len(parts) == 5:
+                    return self._upload_pendant(job, parts[4])
+                if len(parts) != 4: raise ValueError("请求地址无效")
+                if parts[3] == "background":
+                    return self._upload_background(job)
                 if parts[3] == "media":
                     return self._upload_media(job)
                 if parts[3] == "finish":
@@ -553,7 +577,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(500, {"error": "本机服务出错：" + str(exc)})
 
     def _create_job(self) -> None:
-        if not find_ffmpeg():
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg:
             raise ValueError("找不到 FFmpeg，请安装或设置 SONGCUT_FFMPEG")
         value = self._read_json()
         duration = float(value["duration"])
@@ -568,6 +593,8 @@ class Handler(SimpleHTTPRequestHandler):
         project = value.get("project")
         if not isinstance(project, dict) or not isinstance(project.get("lyrics", []), list):
             raise ValueError("项目信息无效")
+        if (has_custom_layout(project) or active_pendants(project)) and not ffmpeg_supports_ass(ffmpeg):
+            raise ValueError("当前 FFmpeg 缺少 ASS 歌词叠加功能，请更换支持 libass 的 FFmpeg")
         placement = value.get("placement")
         if use_video and (not isinstance(placement, dict) or any(
             not math.isfinite(float(placement[key])) for key in ("dx", "dy", "dw", "dh")
@@ -692,6 +719,112 @@ class Handler(SimpleHTTPRequestHandler):
             job["thread"].start()
         self._send_json(200, {"state": "converting"})
 
+    def _decode_pendant_gif(self) -> None:
+        import base64, io
+        from PIL import Image, ImageSequence
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 1 <= length <= 64 * 1024 * 1024:
+            raise ValueError("GIF 文件大小无效或超过 64 MB")
+        data = self.rfile.read(length)
+        if len(data) != length or data[:6] not in (b"GIF87a", b"GIF89a"):
+            raise ValueError("GIF 文件无效")
+        frames, delays = [], []
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width * image.height * getattr(image, 'n_frames', 1) > 120_000_000:
+                raise ValueError("GIF 帧数或尺寸过大，请缩小素材后重试")
+            for frame in ImageSequence.Iterator(image):
+                if len(frames) >= 600: raise ValueError("GIF 超过 600 帧，请缩短素材后重试")
+                output = io.BytesIO()
+                frame.convert('RGBA').save(output, format='PNG')
+                frames.append('data:image/png;base64,' + base64.b64encode(output.getvalue()).decode('ascii'))
+                delays.append(max(.01, float(frame.info.get('duration', 100)) / 1000))
+        if not frames: raise ValueError("GIF 没有画面")
+        self._send_json(200, {'frames': frames, 'delays': delays})
+
+    def _convert_gif_preview(self) -> None:
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg: raise ValueError("需要 FFmpeg 才能读取 GIF 背景")
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 1 <= length <= 256 * 1024 * 1024:
+            raise ValueError("GIF 文件大小无效或超过 256 MB")
+        data = self.rfile.read(length)
+        if len(data) != length or data[:6] not in (b"GIF87a", b"GIF89a"):
+            raise ValueError("GIF 文件无效")
+        with tempfile.TemporaryDirectory(prefix="songcut-gif-") as temp:
+            directory = Path(temp); source = directory / "background.gif"; output = directory / "preview.mp4"
+            source.write_bytes(data)
+            result = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ignore_loop", "1", "-i", str(source), "-an", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)], capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if result.returncode != 0 or not output.exists(): raise ValueError("GIF 转换失败，请检查文件")
+            payload = output.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+    def _upload_pendant(self, job: dict, number: str) -> None:
+        items = active_pendants(job['project'])
+        if not number.isdigit() or not 0 <= int(number) < len(items): raise ValueError('挂件编号无效')
+        index=int(number); item=items[index]
+        if not re.fullmatch(r'[A-Za-z0-9-]{1,120}', str(item.get('id',''))): raise ValueError('挂件标识无效')
+        if item.get('mime') not in ('image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','video/ogg','video/quicktime'):
+            raise ValueError('挂件格式不支持')
+        with job['lock']:
+            if job['state'] != 'preparing' or job['uploading']: raise ValueError('合成任务已经开始')
+            job['uploading']=True
+        try:
+            length=int(self.headers.get('Content-Length','0'))
+            if not 1 <= length <= 512 * 1024 * 1024: raise ValueError('挂件大小无效或超过 512 MB')
+            target=job['path']/f'pendant-{index}.media'
+            with target.open('wb') as output:
+                remaining=length
+                while remaining:
+                    block=self.rfile.read(min(1024*1024,remaining))
+                    if not block: raise ValueError('挂件上传中断')
+                    output.write(block);remaining-=len(block)
+            with job['lock']:
+                if job['state']=='cancelled': raise ValueError('合成已停止')
+                job.setdefault('pendant_sources',{})[item['id']]=target
+            self._send_json(200,{'received':length})
+        finally:
+            with job['lock']:
+                job['uploading']=False;cancelled=job['state']=='cancelled'
+            if cancelled: clean_job_files(job)
+
+    def _upload_background(self, job: dict) -> None:
+        if job["project"].get("theme") not in ("flow-player", "vinyl-player"):
+            raise ValueError("背景视频仅支持流光播放器和黑胶歌词")
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg or not ffmpeg_supports_ass(ffmpeg):
+            raise ValueError("当前 FFmpeg 缺少歌词合成支持")
+        with job["lock"]:
+            if job["state"] != "preparing" or job["uploading"]:
+                raise ValueError("合成任务已开始")
+            job["uploading"] = True
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 1 or length > 8_000_000_000:
+                raise ValueError("背景素材大小无效")
+            target = job["path"] / "background.media"
+            with target.open("wb") as stream:
+                remaining = length
+                while remaining:
+                    chunk = self.rfile.read(min(1024 * 1024, remaining))
+                    if not chunk: raise ValueError("背景素材上传中断")
+                    stream.write(chunk)
+                    remaining -= len(chunk)
+            probe_video_source(target, ffmpeg)
+            with job["lock"]:
+                if job["state"] == "cancelled": raise ValueError("合成已停止")
+                job["background"] = target
+            self._send_json(200, {"received": length})
+        finally:
+            with job["lock"]:
+                job["uploading"] = False
+                cancelled = job["state"] == "cancelled"
+            if cancelled: clean_job_files(job)
+
     def _upload_media(self, job: dict) -> None:
         with job["lock"]:
             if job["state"] != "preparing" or job["uploading"]:
@@ -798,6 +931,11 @@ atexit.register(cleanup_jobs)
 
 
 if __name__ == "__main__":
+    # pythonw.exe has no console streams; http.server requires stderr for
+    # request logging and otherwise closes connections without responding.
+    for stream_name in ("stdout", "stderr"):
+        if getattr(sys, stream_name) is None:
+            setattr(sys, stream_name, open(os.devnull, "w", encoding="utf-8"))
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
@@ -805,7 +943,7 @@ if __name__ == "__main__":
     server = SingleInstanceServer(("127.0.0.1", args.port), Handler)
     threading.Thread(target=reap_stale_jobs, daemon=True).start()
     print(f"歌切制作台已启动：http://localhost:{args.port}/", flush=True)
-    print("视频可选择 60 帧视频直合、逐帧合成或浏览器实时录制。", flush=True)
+    print("视频可选择 60 帧视频直合、30 帧直接合成或浏览器实时录制。", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,9 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {planSync} = require('../background-timing.js');
+const base={playing:true,ready:4,seeking:false,paused:false,time:5,target:5.2,duration:12,now:2000,lastSeek:0};
+test('small timing drift does not cause video seeks',()=>assert.equal(planSync(base).seek,null));
+test('buffering never pauses background while audio plays',()=>assert.deepEqual(planSync({...base,ready:1,seeking:true}),{seek:null,play:false,pause:false}));
+test('large drift is corrected with cooldown',()=>{assert.equal(planSync({...base,target:6}).seek,6);assert.equal(planSync({...base,target:6,lastSeek:1500}).seek,null)});
+test('loop boundary uses shortest circular distance',()=>assert.equal(planSync({...base,time:11.98,target:.02}).seek,null));
+test('pausing the song pauses the background',()=>assert.equal(planSync({...base,playing:false}).pause,true));

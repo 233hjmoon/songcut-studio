@@ -265,7 +265,7 @@ def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling,
             row_text(True,(574,max(116,top),574+fill_width,min(1000,top+row["height"]-10)),3)
 
 
-def write_ass(project: dict, duration: float, path: Path) -> Path:
+def write_ass(project: dict, duration: float, path: Path, *, only: str | None = None, contrast: list[float] | None = None) -> Path:
     """Write theme-matched timed lyrics and playback indicators as one ASS file."""
     path = Path(path)
     duration_cs = max(1, round(duration * 100))
@@ -281,20 +281,26 @@ def write_ass(project: dict, duration: float, path: Path) -> Path:
     scrolling = project.get("lyricDisplay") == "scroll"
     hydrogen_rows = hydrogen_theme.prepare_lyrics(lyrics, parse_time, font) if theme == "hydrogen-player" else []
     events: list[str] = []
-    _add_progress(events, duration_cs, duration, theme, colors)
+    if only != "lyrics":
+        _add_progress(events, duration_cs, duration, theme, colors)
+    if only == "progress":
+        path.write_text(ASS_HEADER + "\n".join(events) + "\n", encoding="utf-8")
+        return path
     if not lyrics:
         if theme == "center-record":
             pass
         elif theme == "flow-player":
             _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 810, 480, 34, colors["empty"])
         elif theme == "vinyl-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 527, 30, colors["empty"])
+            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 527, 30, "#151c24" if contrast and contrast[0] >= .5 else colors["empty"])
         elif theme == "hydrogen-player":
             _label(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", 602, 306, 37, colors["empty"])
         else:
             _label(events, 0, duration_cs, "歌词会按照时间出现在这里", 842, 250, 30, colors["empty"])
     else:
         boundaries = {0, duration_cs}
+        if theme in ("flow-player", "vinyl-player") and contrast:
+            boundaries.update(range(20, duration_cs, 20))
         for index, value in enumerate(times):
             timestamp = math.ceil(value * 100 - 1e-9) if theme == "center-record" else round(value * 100)
             if 0 < timestamp < duration_cs:
@@ -315,9 +321,32 @@ def write_ass(project: dict, duration: float, path: Path) -> Path:
                     sub=fit_text(line.get("translation",""),font("sans",20),1400)
                     _label(events,start_cs,end_cs,sub,960,round(904+row["offset"],2),26,"#b8a9ae",row["alpha"],alignment=8)
             elif theme == "flow-player":
-                _add_player_lyrics(events, start_cs, end_cs, lyrics, times, seconds, colors, scrolling)
+                lyric_colors = colors
+                if contrast:
+                    amount = contrast[min(len(contrast)-1, start_cs // 20)]
+                    def mix_color(light, dark):
+                        a = [int(light[i:i+2], 16) for i in (1,3,5)]
+                        b = [int(dark[i:i+2], 16) for i in (1,3,5)]
+                        return "#" + "".join(f"{round(x+(y-x)*amount):02x}" for x,y in zip(a,b))
+                    lyric_colors = {**colors,
+                        "active_text":mix_color("#fffaf7", "#151c24"),
+                        "idle_text":mix_color("#fff8f5", "#202a35"),
+                        "active_translation":mix_color("#fff8f5", "#25313e"),
+                        "idle_translation":mix_color("#fff8f5", "#34414d")}
+                _add_player_lyrics(events, start_cs, end_cs, lyrics, times, seconds, lyric_colors, scrolling)
             elif theme == "vinyl-player":
-                _add_vinyl_lyrics(events, start_cs, end_cs, lyrics, times, seconds, colors, scrolling)
+                lyric_colors = colors
+                if contrast:
+                    amount = contrast[min(len(contrast)-1, start_cs // 20)]
+                    def mix_vinyl(light, dark):
+                        a=[int(light[i:i+2],16) for i in (1,3,5)]
+                        b=[int(dark[i:i+2],16) for i in (1,3,5)]
+                        return "#"+"".join(f"{round(x+(y-x)*amount):02x}" for x,y in zip(a,b))
+                    lyric_colors = {**colors, "active_text":mix_vinyl("#fffaf4","#151c24"),
+                        "idle_text":mix_vinyl("#d1dded","#202a35"),
+                        "active_translation":mix_vinyl("#f0e3cf","#25313e"),
+                        "idle_translation":mix_vinyl("#b9cbe1","#34414d")}
+                _add_vinyl_lyrics(events, start_cs, end_cs, lyrics, times, seconds, lyric_colors, scrolling)
             elif theme == "hydrogen-player":
                 _add_hydrogen_lyrics(events, start_cs, end_cs, hydrogen_rows, seconds, scrolling, hydrogen_ink)
             else:

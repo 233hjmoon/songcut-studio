@@ -1,7 +1,11 @@
-(() => {
+(async () => {
   "use strict";
 
   const STORAGE_KEY = "songcut-studio-project-v1";
+  const layout = window.SongcutLayout;
+  layout.setSchema(await (await fetch("layout-schema.json?v=arm2")).json());
+  let layoutUi = null;
+  let pendantUi = null;
   const canvas = document.getElementById("preview");
   const ctx = canvas.getContext("2d", { alpha: false });
   const audio = document.getElementById("audio-source");
@@ -9,8 +13,10 @@
   const backdropCanvas = document.createElement("canvas");
   backdropCanvas.width = 480;
   backdropCanvas.height = 270;
+  const flowTextCache = window.SongcutFlowTextCache.createFlowTextCache(() => document.createElement("canvas"));
+  let cachedBackdropImage = null;
   const backdropCtx = backdropCanvas.getContext("2d");
-  const { parseLyricText, decodeLyricBytes } = window.SongcutLyrics;
+  const { parseLyricText, decodeLyricBytes, matchTranslations } = window.SongcutLyrics;
   const { getVideoPlacement } = window.SongcutVideoFrame;
   const { frameTimes } = window.SongcutExportTimeline;
   const vinylTheme = window.SongcutVinylTheme;
@@ -74,6 +80,8 @@
   function blankProject() {
     return {
       version: 1,
+      layouts: layout.normalizeLayouts(),
+      pendants: {},
       title: "",
       artist: "",
       album: "歌回切片 / SIDE A",
@@ -86,25 +94,36 @@
       videoTransform: { x: 0, y: 0, scale: 1 },
       coverTransform: { x: 0, y: 0, scale: 1 },
       lyrics: [],
+      flowBackgroundName: "",
+      flowBackgroundBlur: 0,
       lyricDisplay: "timeline",
       vinylBackgroundMode: "video-color",
+      vinylMotionName: "", vinylBackgroundBlur: 0,
       vinylBackgroundColors: [...vinylTheme.DEFAULT_GRADIENT],
       vinylBackgroundData: "",
       vinylSecondsPerTurn: 40,
       ...hydrogenTheme.normalizeSettings(),
-      theme: "paper"
+      theme: "flow-player"
     };
   }
 
   function normalizeProject(input) {
     const base = blankProject();
     const value = input && typeof input === "object" ? input : {};
-    for (const key of ["title", "artist", "album", "tags", "footer", "description", "coverData"]) {
+    // Old saved projects without a theme were created with the paper theme.
+    if (value.theme == null) base.theme = "paper";
+    base.layouts = layout.normalizeLayouts(value.layouts);
+    base.pendants = window.SongcutPendants.normalizeCollections(value.pendants);
+    for (const key of ["title", "artist", "album", "tags", "footer", "description", "coverData", "flowBackgroundName", "vinylMotionName"]) {
       if (typeof value[key] === "string") base[key] = value[key];
     }
+    const blur = Number(value.flowBackgroundBlur);
+    if (Number.isFinite(blur)) base.flowBackgroundBlur = Math.max(0, Math.min(30, blur));
+    const vinylBlur = Number(value.vinylBackgroundBlur);
+    if (Number.isFinite(vinylBlur)) base.vinylBackgroundBlur = Math.max(0, Math.min(30, vinylBlur));
     if (value.visualSource === "cover") base.visualSource = "cover";
     if (value.lyricDisplay === "scroll") base.lyricDisplay = "scroll";
-    if (["rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record"].includes(value.theme)) base.theme = value.theme;
+    if (["paper", "rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record"].includes(value.theme)) base.theme = value.theme;
     Object.assign(base, hydrogenTheme.normalizeSettings(value));
     if (value.vinylBackgroundMode === "custom-image") base.vinylBackgroundMode = "custom-image";
     base.vinylBackgroundColors = vinylTheme.normalizeGradientColors(value.vinylBackgroundColors);
@@ -134,16 +153,97 @@
     return base;
   }
 
-  function loadDraft() {
+  let legacyDraftBaseline = null;
+  let draftStorageReadable = true, draftBackupAvailable = false;
+  async function loadDraft() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? normalizeProject(JSON.parse(saved)) : blankProject();
+      legacyDraftBaseline = saved;
+      const stored = await window.SongcutPendantStorage.read();
+      try { draftBackupAvailable = await window.SongcutPendantStorage.hasBackup(); } catch (_) { /* main draft remains usable */ }
+      const decision = window.SongcutPendants.draftDecision(stored, saved);
+      if (decision.conflict && window.confirm('检测到旧版页面另有草稿修改。点击“确定”会用旧版的歌词、布局等替换新版内容，并保留新版挂件；替换前会备份完整新版草稿。点击“取消”继续使用新版草稿。')) {
+        try {
+          await window.SongcutPendantStorage.backup(decision.project);draftBackupAvailable=true;
+          return normalizeProject({...decision.legacy,pendants:decision.project.pendants});
+        } catch (_) {
+          legacyDraftBaseline=stored.legacySnapshot;
+          window.alert('无法备份新版草稿，因此没有载入旧版修改。请先保存当前项目 JSON，再检查浏览器存储空间。');
+          return normalizeProject(decision.project);
+        }
+      }
+      return decision.project ? normalizeProject(decision.project) : blankProject();
     } catch (_) {
-      return blankProject();
+      draftStorageReadable = false;
+      try { const saved=localStorage.getItem(STORAGE_KEY); return saved?normalizeProject(JSON.parse(saved)):blankProject(); }
+      catch (_) { return blankProject(); }
     }
   }
 
-  let project = loadDraft();
+  let project = await loadDraft();
+  const flowBackgroundVideo = document.createElement("video");
+  flowBackgroundVideo.muted = true; flowBackgroundVideo.loop = true; flowBackgroundVideo.playsInline = true; flowBackgroundVideo.id = "flow-background-preview-video"; flowBackgroundVideo.hidden = true; document.body.appendChild(flowBackgroundVideo);
+  let flowBackgroundFile = null, flowBackgroundURL = "", flowBackgroundLoading = false, flowBackgroundToken = 0, flowBackgroundPriming = false;
+  let flowLastSeekAt = 0, flowCachedAt = 0, flowCachedValid = false;
+  const flowCachedFrame = document.createElement("canvas"); flowCachedFrame.width=960; flowCachedFrame.height=540;
+  const flowCachedCtx = flowCachedFrame.getContext("2d");
+  function syncFlowBackground() {
+    if (!flowBackgroundFile || project.theme !== "flow-player") {
+      if (!flowBackgroundVideo.paused) flowBackgroundVideo.pause(); return;
+    }
+    const playing = !!mediaEl && !mediaEl.paused;
+    const target = window.SongcutBackgroundTiming.backgroundTime(mediaEl ? mediaEl.currentTime : currentTime, flowBackgroundVideo.duration);
+    const now = performance.now();
+    const plan = window.SongcutBackgroundTiming.planSync({playing:playing || flowBackgroundPriming, ready:flowBackgroundVideo.readyState,
+      seeking:flowBackgroundVideo.seeking, paused:flowBackgroundVideo.paused, time:flowBackgroundVideo.currentTime,
+      target, duration:flowBackgroundVideo.duration, now, lastSeek:flowLastSeekAt});
+    if (plan.seek !== null) {flowLastSeekAt = now; flowBackgroundVideo.currentTime = plan.seek;}
+    if (plan.play) flowBackgroundVideo.play().catch(() => {});
+    if (plan.pause && !flowBackgroundPriming) flowBackgroundVideo.pause();
+  }
+  function flowBackgroundStatus() {
+    const info = document.getElementById("flow-bg-status");
+    info.textContent = flowBackgroundFile ? "当前背景：" + flowBackgroundFile.name + "（静音循环）" : project.flowBackgroundName ? "请重新导入背景：" + project.flowBackgroundName : "背景静音播放，时长不足会循环；重新打开项目后需要重新选择素材。";
+  }
+  function clearFlowBackground() {
+    flowBackgroundToken++; flowBackgroundLoading = false;
+    flowBackgroundVideo.pause(); flowBackgroundVideo.removeAttribute("src"); flowBackgroundVideo.load();
+    if (flowBackgroundURL) URL.revokeObjectURL(flowBackgroundURL);
+    flowBackgroundURL = ""; flowBackgroundFile = null; flowCachedValid = false; flowCachedAt = 0; flowLastSeekAt = 0;
+  }
+
+  const vinylMotionVideo = document.createElement("video");
+  vinylMotionVideo.muted = true; vinylMotionVideo.loop = true; vinylMotionVideo.playsInline = true; vinylMotionVideo.id = "vinyl-motion-preview-video"; vinylMotionVideo.hidden = true; document.body.appendChild(vinylMotionVideo);
+  let vinylMotionFile = null, vinylMotionURL = "", vinylMotionLoading = false, vinylMotionToken = 0, vinylMotionPriming = false;
+  let vinylLastSeekAt = 0, vinylCachedAt = 0, vinylCachedValid = false;
+  const vinylCachedFrame = document.createElement("canvas"); vinylCachedFrame.width=960; vinylCachedFrame.height=540;
+  const vinylCachedCtx = vinylCachedFrame.getContext("2d");
+  function syncVinylMotion() {
+    if (!vinylMotionFile || project.theme !== "vinyl-player") {
+      if (!vinylMotionVideo.paused) vinylMotionVideo.pause(); return;
+    }
+    const playing = !!mediaEl && !mediaEl.paused;
+    const target = window.SongcutBackgroundTiming.backgroundTime(mediaEl ? mediaEl.currentTime : currentTime, vinylMotionVideo.duration);
+    const now = performance.now();
+    const plan = window.SongcutBackgroundTiming.planSync({playing:playing || vinylMotionPriming, ready:vinylMotionVideo.readyState,
+      seeking:vinylMotionVideo.seeking, paused:vinylMotionVideo.paused, time:vinylMotionVideo.currentTime,
+      target, duration:vinylMotionVideo.duration, now, lastSeek:vinylLastSeekAt});
+    if (plan.seek !== null) {vinylLastSeekAt = now; vinylMotionVideo.currentTime = plan.seek;}
+    if (plan.play) vinylMotionVideo.play().catch(() => {});
+    if (plan.pause && !vinylMotionPriming) vinylMotionVideo.pause();
+  }
+  function vinylMotionStatus() {
+    const info = document.getElementById("vinyl-motion-status");
+    info.textContent = vinylMotionFile ? "当前背景：" + vinylMotionFile.name + "（静音循环）" : project.vinylMotionName ? "请重新导入背景：" + project.vinylMotionName : "背景静音播放，时长不足会循环；重新打开项目后需要重新选择素材。";
+    updateVinylBackgroundControls();
+  }
+  function clearVinylMotion() {
+    vinylMotionToken++; vinylMotionLoading = false;
+    vinylMotionVideo.pause(); vinylMotionVideo.removeAttribute("src"); vinylMotionVideo.load();
+    if (vinylMotionURL) URL.revokeObjectURL(vinylMotionURL);
+    vinylMotionURL = ""; vinylMotionFile = null; vinylCachedValid = false; vinylCachedAt = 0; vinylLastSeekAt = 0;
+  }
+
   let mediaEl = null;
   let mediaKind = "";
   let mediaFile = null;
@@ -170,10 +270,21 @@
   function updateThemeControls() {
     const rainy = project.theme === "rainy-night";
     const player = project.theme === "flow-player";
+    document.getElementById("flow-background-controls").classList.toggle("hidden", !player);
+    document.getElementById("flow-bg-blur").value = String(project.flowBackgroundBlur);
+    document.getElementById("flow-bg-blur-value").textContent = String(project.flowBackgroundBlur);
     const vinyl = ["vinyl-player", "center-record"].includes(project.theme);
     const hydrogen = project.theme === "hydrogen-player";
     document.body.dataset.theme = project.theme;
-    el["theme-select"].value = project.theme;
+    const picker = el["theme-select"];
+    picker.querySelectorAll('[data-legacy-theme]').forEach(option => option.remove());
+    if (["paper", "rainy-night"].includes(project.theme)) {
+      const legacy = document.createElement("option");
+      legacy.value = project.theme; legacy.hidden = true; legacy.dataset.legacyTheme = "true";
+      legacy.textContent = project.theme === "paper" ? "旧项目：暖纸唱片" : "旧项目：雨后便利店";
+      picker.appendChild(legacy);
+    }
+    picker.value = project.theme;
     el["center-record-controls"].classList.toggle("hidden", project.theme !== "center-record");
     el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
     el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
@@ -247,14 +358,17 @@
   }
 
   function updateVinylBackgroundControls() {
+    document.getElementById("vinyl-motion-blur").value = String(project.vinylBackgroundBlur);
+    document.getElementById("vinyl-motion-blur-value").textContent = String(project.vinylBackgroundBlur);
     const custom = project.vinylBackgroundMode === "custom-image";
     el["vinyl-background-controls"].classList.toggle("hidden", project.theme !== "vinyl-player");
-    el["vinyl-bg-video"].setAttribute("aria-pressed", String(!custom));
-    el["vinyl-bg-image"].setAttribute("aria-pressed", String(custom));
+    const motion = !!vinylMotionFile;
+    el["vinyl-bg-video"].setAttribute("aria-pressed", String(!custom && !motion));
+    el["vinyl-bg-image"].setAttribute("aria-pressed", String(custom && !motion));
     el["vinyl-bg-remove"].disabled = !project.vinylBackgroundData;
     el["vinyl-speed"].value = String(project.vinylSecondsPerTurn);
     el["vinyl-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
-    el["vinyl-bg-status"].textContent = custom
+    el["vinyl-bg-status"].textContent = motion ? "正在使用动态背景；可切换回取色渐变或背景图片。" : custom
       ? project.vinylBackgroundData ? "正在使用自定义背景图片。" : "请导入背景图片；当前暂用视频渐变。"
       : mediaKind === "video" ? vinylPaletteStatus : "未导入视频时使用内置深蓝渐变。";
   }
@@ -420,9 +534,17 @@
     saveTimer = setTimeout(persistDraft, 250);
   }
 
-  function persistDraft() {
+  let draftWriteQueue = Promise.resolve();
+  async function persistDraft() {
+    if (!draftStorageReadable) {
+      el["save-state"].textContent = "草稿读取失败，请保存 JSON";
+      return false;
+    }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+      const snapshot = structuredClone(project);
+      const write = draftWriteQueue.catch(() => {}).then(() => window.SongcutPendantStorage.write({format:'songcut-pendant-draft-v1',project:snapshot,legacySnapshot:legacyDraftBaseline}));
+      draftWriteQueue = write;
+      await write;
       el["save-state"].textContent = "已保存到本机";
       return true;
     } catch (_) {
@@ -504,10 +626,11 @@
   }
 
   function scheduleVideoFrameDraw() {
-    if (mediaEl !== video || video.paused || videoFrameRequest || typeof video.requestVideoFrameCallback !== "function") return;
+    if (mediaEl !== video || video.paused || videoFrameRequest || typeof video.requestVideoFrameCallback !== "function" || window.SongcutPendants.hasActiveMotion(project,video.currentTime)) return;
     videoFrameRequest = video.requestVideoFrameCallback(() => {
       videoFrameRequest = 0;
       if (mediaEl !== video || video.paused) return;
+      if (window.SongcutPendants.hasActiveMotion(project,video.currentTime)) return;
       currentTime = video.currentTime;
       updateTransport();
       drawPreview();
@@ -678,6 +801,37 @@
     return true;
   }
 
+  function applyTranslations(text) {
+    const resultEl = document.getElementById("translation-result");
+    const lines = sortedLyrics();
+    if (!lines.length) { resultEl.textContent = "请先导入或填写原文歌词。"; return; }
+    if (!text.trim()) { resultEl.textContent = "请先粘贴翻译或选择翻译文件。"; return; }
+    let result;
+    try {
+      result = matchTranslations(lines, text);
+    } catch (error) {
+      resultEl.textContent = "翻译导入失败，请刷新页面重试；已有歌词未修改。";
+      console.error("Translation import failed:", error);
+      return;
+    }
+    for (const update of result.updates) lines[update.index].translation = update.text;
+    if (result.updates.length) { saveDraft(); renderLyricEditor(); drawPreview(); }
+    const mode = result.mode === "time" ? "按时间匹配" : "按行对应";
+    resultEl.textContent = `${mode}：已填入 ${result.updates.length} 句，保留已有翻译 ${result.skipped} 句，未匹配 ${result.unmatched} 句。`;
+  }
+
+  async function importTranslationFile() {
+    const input = document.getElementById("translation-file");
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      if (!/\.(txt|lrc)$/i.test(file.name)) throw new Error("请选择 TXT 或 LRC 文件。");
+      applyTranslations(decodeLyricBytes(await file.arrayBuffer()));
+    } catch (error) {
+      document.getElementById("translation-result").textContent = "翻译文件读取失败：" + (error?.message || String(error));
+    } finally { input.value = ""; }
+  }
+
   function importLrc() {
     const raw = el["lrc-text"].value.trim();
     if (!raw) return status("先粘贴歌词或逐行文本。", true);
@@ -731,12 +885,15 @@
   }
 
   function exportPng() {
+    pendantUi?.setSuspend(true);
     drawPreview();
     canvas.toBlob(blob => {
       if (!blob) return status("当前画面导出失败。", true);
       downloadBlob(blob, fileStem() + "-" + formatTime(currentTime).replace(/:/g, "-") + ".png");
       status("已导出当前画面 PNG。");
     }, "image/png");
+    pendantUi?.setSuspend(false);
+    drawPreview();
   }
 
   async function exportApi(path, options = {}) {
@@ -800,7 +957,9 @@
     let recorder = null;
     let stopRecording = null;
     let stopWatchingVisibility = null;
+    let audioMix = null;
     try {
+      await pendantUi.prepareAudio();
       canvasStream = canvas.captureStream(30);
       const createdPromise = exportApi("/api/recordings", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -830,11 +989,10 @@
         if (mediaKind === "audio" && !sourceStream.getAudioTracks().length) {
           throw new Error("浏览器没有提供音频轨道，请改用直接合成。");
         }
-        const mimeType = window.SongcutRecordingExport.selectRecordingMimeType(
-          MediaRecorder, sourceStream.getAudioTracks().length > 0
-        );
+        audioMix=pendantUi.mixRecording(sourceStream);
+        const mimeType = window.SongcutRecordingExport.selectRecordingMimeType(MediaRecorder, audioMix.stream.getAudioTracks().length > 0);
         if (!mimeType) throw new Error("当前浏览器没有可用的 WebM 录制格式，请改用直接合成。");
-        recordingStream = window.SongcutRecordingExport.combineRecordingStreams(canvasStream, sourceStream, MediaStream);
+        recordingStream = window.SongcutRecordingExport.combineRecordingStreams(canvasStream, audioMix.stream, MediaStream);
         recorder = new MediaRecorder(recordingStream, { mimeType, videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 192_000 });
         state.recorder = recorder;
         stopRecording = new Promise(resolve => {
@@ -932,6 +1090,7 @@
       state.recordingActive = false;
       if (stopWatchingVisibility) stopWatchingVisibility();
       [recordingStream, canvasStream, sourceStream].filter(Boolean).forEach(stream => stream.getTracks().forEach(track => track.stop()));
+      if(audioMix)audioMix.close();
       if (state.unlockControls) state.unlockControls();
       exportState = null;
       el["cancel-export"].classList.add("hidden");
@@ -943,6 +1102,10 @@
 
   async function exportVideo() {
     if (exportState) return;
+    if (!pendantUi.assetsReady()) return status("挂件素材尚未载入完成，请稍后再试；若读取失败请删除后重新导入。", true);
+    if (flowBackgroundLoading || vinylMotionLoading) return status("背景素材正在载入，请稍后再导出。", true);
+    if (project.theme === "vinyl-player" && project.vinylMotionName && !vinylMotionFile) return status("请先重新导入动态背景，或移除动态背景。", true);
+    if (project.theme === "flow-player" && project.flowBackgroundName && !flowBackgroundFile) return status("请先重新导入背景素材，或选择恢复取色背景。", true);
     if (el["export-mode"].value === "record") return exportRecordedVideo();
     const fastVideo = el["export-mode"].value === "video-direct";
     if (!mediaEl || !mediaFile) return status("请先导入音频或视频素材，再合成歌词视频。", true);
@@ -970,6 +1133,16 @@
     try {
       const availability = await exportApi("/api/status", { signal: state.controller.signal });
       if (!availability.available) throw new Error("本机找不到 FFmpeg，无法合成 MP4。请从启动脚本打开制作台。");
+      const activePendants=(project.pendants?.[project.theme] || []).filter(item=>item.visible !== false);
+      if(activePendants.length && availability.pendantEngine !== 1) throw new Error("请保存项目并重启制作台后再导出挂件。");
+      if(activePendants.some(item=>item.squash === true) && availability.pendantMotionEngine !== 2) throw new Error("请保存项目并重启制作台后再导出挂件动效。");
+      if (vinylMotionFile && project.theme === "vinyl-player" && availability.vinylVideoBackgroundEngine !== 1) throw new Error("请保存项目并重启制作台，再重新导入背景。");
+      if (flowBackgroundFile && project.theme === "flow-player" && availability.backgroundUIContrastEngine !== 1) throw new Error("请先保存项目，关闭并重新启动制作台，再导出背景视频。背景素材需重新导入。");
+      if (flowBackgroundFile && project.theme === "flow-player" && project.flowBackgroundBlur > 0 && availability.backgroundBlurEngine !== 1) throw new Error("请先保存项目，关闭并重新启动制作台，再使用背景模糊导出。背景素材需重新导入。");
+      const hasCustomLayout = Object.values(project.layouts?.[project.theme] || {}).some(t => t.x || t.y || t.scale !== 1 || !t.visible);
+      if (hasCustomLayout && availability.layoutEngine !== "ffmpeg-layered-v1") {
+        throw new Error("请先保存项目，关闭并重新启动制作台，再进行自定义布局合成。");
+      }
       const times = fastVideo ? null : frameTimes(duration, sortedLyrics().map(line => parseTime(line.time)), 5, project.lyricDisplay === "scroll" || ["hydrogen-player","center-record"].includes(project.theme));
       const cutVideoHole = videoIsSelected();
       const placement = cutVideoHole
@@ -979,11 +1152,25 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           duration, ...(times ? { times } : {}), useVideo: cutVideoHole, placement, filename: fileStem(),
-          project: { ...project, coverData: cutVideoHole ? "" : project.coverData }
+          project: { ...project, coverData: cutVideoHole ? "" : project.coverData,
+            pendants: {[project.theme]: activePendants.map(({data,...item})=>({...item,mime:data.slice(5,data.indexOf(';'))}))} }
         }),
         signal: state.controller.signal
       });
       state.jobId = created.id;
+      for(let i=0;i<activePendants.length;i++) {
+        status(`正在送入挂件 ${i+1} / ${activePendants.length}……`);
+        const blob=await (await fetch(activePendants[i].data)).blob();
+        await exportApi(apiPrefix+"/"+state.jobId+"/pendants/"+i,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:blob,signal:state.controller.signal});
+      }
+      if (project.theme === "flow-player" && flowBackgroundFile) {
+        status("正在送入背景素材……");
+        await exportApi(apiPrefix + "/" + state.jobId + "/background", {method:"POST", headers:{"Content-Type":"application/octet-stream"},body:flowBackgroundFile,signal:state.controller.signal});
+      }
+      if (project.theme === "vinyl-player" && vinylMotionFile) {
+        status("正在送入背景素材……");
+        await exportApi(apiPrefix + "/" + state.jobId + "/background", {method:"POST",headers:{"Content-Type":"application/octet-stream"},body:vinylMotionFile,signal:state.controller.signal});
+      }
       status("正在送入原始素材……");
       await exportApi(apiPrefix + "/" + state.jobId + "/media", {
         method: "POST", headers: { "Content-Type": "application/octet-stream" },
@@ -1047,7 +1234,7 @@
   async function closeStudio() {
     if (!window.confirm("关闭制作台会停止本机服务和正在进行的合成。下次使用需要重新双击“启动制作台.bat”。确定关闭吗？")) return;
     clearTimeout(saveTimer);
-    if (!persistDraft() && !window.confirm("草稿存储空间不足，最新修改无法自动保存。建议先保存 JSON。仍要关闭制作台吗？")) {
+    if (!(await persistDraft()) && !window.confirm("草稿无法自动保存。建议先保存 JSON。仍要关闭制作台吗？")) {
       status("已取消关闭。请先保存 JSON。", true);
       return;
     }
@@ -1122,6 +1309,26 @@
   }
 
   function drawPlayerBackdrop() {
+    let background = null;
+    if (flowBackgroundFile && flowBackgroundVideo.readyState >= 2 && !flowBackgroundVideo.seeking && flowBackgroundVideo.videoWidth) {
+      background = flowBackgroundVideo;
+      if (!flowCachedValid || performance.now()-flowCachedAt >= 120) {
+        const sw=flowBackgroundVideo.videoWidth, sh=flowBackgroundVideo.videoHeight, k=Math.max(960/sw,540/sh), cw=960/k, ch=540/k;
+        flowCachedCtx.drawImage(flowBackgroundVideo,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,960,540);
+        flowCachedValid=true; flowCachedAt=performance.now();
+      }
+    } else if (flowBackgroundFile && flowCachedValid) background=flowCachedFrame;
+    if (background) {
+      const sw=background.videoWidth || background.width, sh=background.videoHeight || background.height;
+      const scale=Math.max(canvas.width/sw,canvas.height/sh), cw=canvas.width/scale, ch=canvas.height/scale;
+      ctx.drawImage(background,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,canvas.width,canvas.height);
+      if (project.flowBackgroundBlur > 0) {
+        ctx.save(); ctx.filter = `blur(${project.flowBackgroundBlur}px)`;
+        ctx.drawImage(background,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,canvas.width,canvas.height);
+        ctx.restore();
+      }
+      return;
+    }
     const source = videoIsSelected() && video.readyState >= 2 ? video : (!videoIsSelected() && coverImage ? coverImage : null);
     const sw = source && (source.videoWidth || source.naturalWidth);
     const sh = source && (source.videoHeight || source.naturalHeight);
@@ -1129,12 +1336,15 @@
       const scale = Math.max(backdropCanvas.width / sw, backdropCanvas.height / sh);
       const cw = backdropCanvas.width / scale;
       const ch = backdropCanvas.height / scale;
-      backdropCtx.fillStyle = "#172631";
-      backdropCtx.fillRect(0, 0, backdropCanvas.width, backdropCanvas.height);
-      backdropCtx.save();
-      backdropCtx.filter = "blur(10px) saturate(.75)";
-      backdropCtx.drawImage(source, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, backdropCanvas.width, backdropCanvas.height);
-      backdropCtx.restore();
+      if (source !== coverImage || cachedBackdropImage !== source) {
+        backdropCtx.fillStyle = "#172631";
+        backdropCtx.fillRect(0, 0, backdropCanvas.width, backdropCanvas.height);
+        backdropCtx.save();
+        backdropCtx.filter = "blur(10px) saturate(.75)";
+        backdropCtx.drawImage(source, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, backdropCanvas.width, backdropCanvas.height);
+        backdropCtx.restore();
+        cachedBackdropImage = source === coverImage ? source : null;
+      }
       ctx.save();
       ctx.drawImage(backdropCanvas, 0, 0, canvas.width, canvas.height);
       ctx.restore();
@@ -1152,13 +1362,108 @@
     ctx.fillRect(0,0,canvas.width,canvas.height);
   }
 
+  const contrastCanvas = document.createElement("canvas");
+  contrastCanvas.width = 320; contrastCanvas.height = 180;
+  const contrastCtx = contrastCanvas.getContext("2d", {willReadFrequently:true});
+  let contrastSampleAt = 0;
+  const contrastStates = Object.create(null);
+  const flowRegions = {
+    lyrics: {x:735,y:0,width:1185,height:1080,sample:[810,460,950,110]},
+    info: {x:90,y:700,width:580,height:80},
+    progress: {x:86,y:786,width:580,height:180},
+    controls: {x:90,y:826,width:470,height:68},
+    footer: {x:90,y:1006,width:535,height:35}
+  };
+  function flowGroupContrast(group) {
+    const state = contrastStates[group] || (contrastStates[group] = {source:null,tone:"light",amount:0,sampleAt:0,lastAt:0});
+    if (!flowBackgroundFile) { state.source=null; state.colors=null; return null; }
+    if (flowBackgroundVideo.readyState < 2 || flowBackgroundVideo.seeking) return state.source === flowBackgroundFile ? (state.colors || null) : null;
+    const now=performance.now(), fresh=state.source!==flowBackgroundFile;
+    const geometry=JSON.stringify(project.layouts?.["flow-player"]?.[group] || {});
+    const moved=state.geometry!==geometry;
+    if (fresh || moved || !contrastSampleAt || now-state.sampleAt>=200) {
+      try {
+        const sw=flowBackgroundVideo.videoWidth, sh=flowBackgroundVideo.videoHeight;
+        const k=Math.max(320/sw,180/sh), cw=320/k, ch=180/k;
+        contrastCtx.clearRect(0,0,320,180); contrastCtx.save();
+        if (project.flowBackgroundBlur>0) contrastCtx.filter=`blur(${project.flowBackgroundBlur/6}px)`;
+        contrastCtx.drawImage(flowBackgroundVideo,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,320,180); contrastCtx.restore();
+        const region=flowRegions[group], t=project.layouts?.["flow-player"]?.[group] || {x:0,y:0,scale:1};
+        const scale=Number(t.scale)||1, sample=region.sample || [region.x,region.y,region.width,region.height];
+        const x=region.x+(Number(t.x)||0)+(sample[0]-region.x)*scale, y=region.y+(Number(t.y)||0)+(sample[1]-region.y)*scale;
+        const l=Math.max(0,Math.min(319,Math.floor(x/6))), top=Math.max(0,Math.min(179,Math.floor(y/6)));
+        const right=Math.max(l+1,Math.min(320,Math.floor((x+sample[2]*scale)/6))), bottom=Math.max(top+1,Math.min(180,Math.floor((y+sample[3]*scale)/6)));
+        const data=contrastCtx.getImageData(l,top,right-l,bottom-top).data;
+        let sum=0;for(let i=0;i<data.length;i+=4)sum+=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];
+        state.tone=window.SongcutLyricContrast.chooseTone(sum/(data.length/4)/255,state.tone);
+        if(fresh || (moved && (!mediaEl || mediaEl.paused)))state.amount=state.tone==="dark"?1:0;
+        state.geometry=geometry;state.source=flowBackgroundFile;state.sampleAt=now;contrastSampleAt=now;
+      } catch(_){return null;}
+    }
+    state.amount=window.SongcutLyricContrast.blendTone(state.amount,state.tone==="dark"?1:0,(now-state.lastAt)/1000);state.lastAt=now;
+    function color(light,dark,alpha) {const rgb=light.map((v,i)=>Math.round(v+(dark[i]-v)*state.amount));return `rgba(${rgb.join(",")},${alpha})`;}
+    state.colors = {color,active:color([255,250,247],[21,28,36],1),idle:color([255,248,245],[32,42,53],.72),
+      activeTranslation:color([255,248,245],[37,49,62],.82),idleTranslation:color([255,248,245],[52,65,77],.5)};
+    return state.colors;
+  }
+
+  const vinylContrastCanvas = document.createElement("canvas");
+  vinylContrastCanvas.width = 320; vinylContrastCanvas.height = 180;
+  const vinylContrastCtx = vinylContrastCanvas.getContext("2d", {willReadFrequently:true});
+  let vinylContrastSampleAt = 0;
+  const vinylContrastStates = Object.create(null);
+  const vinylRegions = {
+    lyrics: {x:1030,y:296,width:730,height:520,sample:[1058,500,650,110]},
+    info: {x:1040,y:110,width:700,height:165},
+    progress: {x:100,y:896,width:1720,height:66},
+    controls: {x:838,y:970,width:250,height:72},
+    footer: {x:100,y:997,width:530,height:36}
+  };
+  function vinylGroupContrast(group) {
+    const state = vinylContrastStates[group] || (vinylContrastStates[group] = {source:null,tone:"light",amount:0,sampleAt:0,lastAt:0});
+    if (!vinylMotionFile) { state.source=null; state.colors=null; return null; }
+    if (vinylMotionVideo.readyState < 2 || vinylMotionVideo.seeking) return state.source === vinylMotionFile ? (state.colors || null) : null;
+    const now=performance.now(), fresh=state.source!==vinylMotionFile;
+    const geometry=JSON.stringify(project.layouts?.["vinyl-player"]?.[group] || {});
+    const moved=state.geometry!==geometry;
+    if (fresh || moved || !vinylContrastSampleAt || now-state.sampleAt>=200) {
+      try {
+        const sw=vinylMotionVideo.videoWidth, sh=vinylMotionVideo.videoHeight;
+        const k=Math.max(320/sw,180/sh), cw=320/k, ch=180/k;
+        vinylContrastCtx.clearRect(0,0,320,180); vinylContrastCtx.save();
+        if (project.vinylBackgroundBlur>0) vinylContrastCtx.filter=`blur(${project.vinylBackgroundBlur/6}px)`;
+        vinylContrastCtx.drawImage(vinylMotionVideo,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,320,180); vinylContrastCtx.restore();
+        const region=vinylRegions[group], t=project.layouts?.["vinyl-player"]?.[group] || {x:0,y:0,scale:1};
+        const scale=Number(t.scale)||1, sample=region.sample || [region.x,region.y,region.width,region.height];
+        const x=region.x+(Number(t.x)||0)+(sample[0]-region.x)*scale, y=region.y+(Number(t.y)||0)+(sample[1]-region.y)*scale;
+        const l=Math.max(0,Math.min(319,Math.floor(x/6))), top=Math.max(0,Math.min(179,Math.floor(y/6)));
+        const right=Math.max(l+1,Math.min(320,Math.floor((x+sample[2]*scale)/6))), bottom=Math.max(top+1,Math.min(180,Math.floor((y+sample[3]*scale)/6)));
+        const data=vinylContrastCtx.getImageData(l,top,right-l,bottom-top).data;
+        let sum=0;for(let i=0;i<data.length;i+=4)sum+=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];
+        state.tone=window.SongcutLyricContrast.chooseTone(sum/(data.length/4)/255,state.tone);
+        if(fresh || (moved && (!mediaEl || mediaEl.paused)))state.amount=state.tone==="dark"?1:0;
+        state.geometry=geometry;state.source=vinylMotionFile;state.sampleAt=now;vinylContrastSampleAt=now;
+      } catch(_){return null;}
+    }
+    state.amount=window.SongcutLyricContrast.blendTone(state.amount,state.tone==="dark"?1:0,(now-state.lastAt)/1000);state.lastAt=now;
+    function color(light,dark,alpha) {const rgb=light.map((v,i)=>Math.round(v+(dark[i]-v)*state.amount));return `rgba(${rgb.join(",")},${alpha})`;}
+    state.colors = {color,active:color([255,250,247],[21,28,36],1),idle:color([255,248,245],[32,42,53],.72),
+      activeTranslation:color([255,248,245],[37,49,62],.82),idleTranslation:color([255,248,245],[52,65,77],.5)};
+    return state.colors;
+  }
+
   function drawPlayerCanvas() {
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1; ctx.filter = "none";
     const W = canvas.width;
     const H = canvas.height;
     const palette = themeColors();
+    const total = mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration;
     drawPlayerBackdrop();
+    const contrast = flowGroupContrast("lyrics");
+    const infoContrast = flowGroupContrast("info"), progressContrast = flowGroupContrast("progress"), controlContrast = flowGroupContrast("controls"), footerContrast = flowGroupContrast("footer");
     ctx.fillStyle = "rgba(255,255,255,.025)";
     ctx.fillRect(0, 0, W, H);
+    layout.drawGroup(ctx, project, "cover", () => {
     const art = { x: 94, y: 126, size: 560 };
     ctx.save();
     ctx.beginPath();
@@ -1180,60 +1485,22 @@
     ctx.roundRect(art.x, art.y, art.size, art.size, 12);
     ctx.stroke();
     ctx.restore();
-
+    });
+    layout.drawGroup(ctx, project, "info", () => {
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,.82)";
+    ctx.fillStyle = infoContrast ? infoContrast.color([255,255,255],[21,28,36],.95) : "rgba(255,255,255,.82)";
     ctx.font = "600 22px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.title || "未命名歌曲", 560), 96, 730);
-    ctx.fillStyle = "rgba(255,255,255,.66)";
+    ctx.fillStyle = infoContrast ? infoContrast.color([255,255,255],[21,28,36],.85) : "rgba(255,255,255,.66)";
     ctx.font = "18px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.artist || "未填写主播", 360), 96, 762);
     ctx.textAlign = "right";
-    ctx.fillStyle = "rgba(255,255,255,.80)";
+    ctx.fillStyle = infoContrast ? infoContrast.color([255,255,255],[21,28,36],.95) : "rgba(255,255,255,.80)";
     ctx.font = "700 17px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.album || "歌回切片 / SIDE A", 260), 654, 762);
     ctx.textAlign = "left";
-    ctx.fillStyle = palette.muted;
-    ctx.font = timeFont(18);
-    const total = mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration;
-    ctx.fillText(formatTime(currentTime), 96, 810);
-    ctx.textAlign = "right";
-    ctx.fillText("−" + formatTime(Math.max(0, total - currentTime)), 654, 810);
-    ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,.38)";
-    ctx.fillRect(96, 820, 558, 3);
-    ctx.fillStyle = "rgba(255,255,255,.96)";
-    ctx.fillRect(96, 820, 558 * Math.min(1, currentTime / Math.max(total, 1)), 3);
-    ctx.fillStyle = "rgba(255,255,255,.52)";
-    ctx.font = "700 19px 'Microsoft YaHei',sans-serif";
-    ctx.fillText("↻", 96, 872);
-    ctx.fillRect(176, 850, 4, 22);
-    ctx.beginPath(); ctx.moveTo(214, 849); ctx.lineTo(192, 860); ctx.lineTo(214, 871); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#fff8f4";
-    ctx.beginPath();
-    ctx.arc(360, 860, 29, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#403541";
-    ctx.font = "700 21px 'Microsoft YaHei',sans-serif";
-    ctx.textAlign = "center";
-    if (mediaEl && !mediaEl.paused) {
-      ctx.fillRect(352, 849, 6, 22); ctx.fillRect(363, 849, 6, 22);
-    } else {
-      ctx.beginPath(); ctx.moveTo(355, 848); ctx.lineTo(355, 872); ctx.lineTo(372, 860); ctx.closePath(); ctx.fill();
-    }
-    ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,.92)";
-    ctx.font = "700 28px 'Microsoft YaHei',sans-serif";
-    ctx.fillRect(542, 850, 4, 22);
-    ctx.beginPath(); ctx.moveTo(508, 849); ctx.lineTo(530, 860); ctx.lineTo(508, 871); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.5)";
-    ctx.fillRect(96, 950, 558, 4);
-    ctx.fillStyle = "rgba(255,255,255,.93)";
-    ctx.fillRect(96, 950, 558 * Math.min(1, currentTime / Math.max(total, 1)), 4);
-    ctx.beginPath();
-    ctx.arc(96 + 558 * Math.min(1, currentTime / Math.max(total, 1)), 952, 8, 0, Math.PI * 2);
-    ctx.fill();
-
+    });
+    layout.drawGroup(ctx, project, "lyrics", () => {
     const lines = sortedLyrics();
     const selected = activeIndex(lines, currentTime);
     let center = selected;
@@ -1248,7 +1515,7 @@
     ctx.rect(735, 0, W - 735, H);
     ctx.clip();
     if (!lines.length) {
-      ctx.fillStyle = palette.empty;
+      ctx.fillStyle = contrast ? contrast.active : palette.empty;
       ctx.font = "34px 'Microsoft YaHei',sans-serif";
       ctx.fillText("导入歌词后，会在这里逐句浮现", 810, 520);
     } else {
@@ -1262,29 +1529,96 @@
         const blur = Math.min(5, distance * 1.35);
         const active = index === selected;
         ctx.globalAlpha = active ? activeProgress : alpha;
-        ctx.filter = active ? "none" : `blur(${blur}px)`;
-        ctx.fillStyle = active ? palette.activeText : palette.idleText;
+        ctx.filter = "none";
+        ctx.fillStyle = contrast ? (active ? contrast.active : contrast.idle) : (active ? palette.activeText : palette.idleText);
         ctx.font = `${active ? "700 " : "600 "}${active ? 39 : 33}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`;
-        ctx.fillText(fitText(line.text || "（空白歌词）", 950), 810, y);
+        const lyricText = fitText(line.text || "（空白歌词）", 950);
+        if (active) ctx.fillText(lyricText, 810, y);
+        else flowTextCache.draw(ctx, lyricText, 810, y, blur);
         if (line.translation) {
-          ctx.fillStyle = active ? palette.activeTranslation : palette.idleTranslation;
+          ctx.fillStyle = contrast ? (active ? contrast.activeTranslation : contrast.idleTranslation) : (active ? palette.activeTranslation : palette.idleTranslation);
           ctx.font = `${active ? 21 : 18}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`;
-          ctx.fillText(fitText(line.translation, 950), 812, y + 38);
+          const translationText = fitText(line.translation, 950);
+          if (active) ctx.fillText(translationText, 812, y + 38);
+          else flowTextCache.draw(ctx, translationText, 812, y + 38, blur);
         }
       }
     }
     ctx.restore();
     ctx.globalAlpha = 1;
     ctx.filter = "none";
-    ctx.fillStyle = "rgba(255,255,255,.76)";
+    });
+    layout.drawGroup(ctx, project, "progress", () => {
+    ctx.fillStyle = progressContrast ? progressContrast.color([255,248,245],[21,28,36],.95) : palette.muted;
+    ctx.font = timeFont(18);
+
+    ctx.fillText(formatTime(currentTime), 96, 810);
+    ctx.textAlign = "right";
+    ctx.fillText("−" + formatTime(Math.max(0, total - currentTime)), 654, 810);
+    ctx.textAlign = "left";
+    ctx.fillStyle = progressContrast ? progressContrast.color([255,255,255],[21,28,36],.38) : "rgba(255,255,255,.38)";
+    ctx.fillRect(96, 820, 558, 3);
+    ctx.fillStyle = progressContrast ? progressContrast.color([255,255,255],[21,28,36],.96) : "rgba(255,255,255,.96)";
+    ctx.fillRect(96, 820, 558 * Math.min(1, currentTime / Math.max(total, 1)), 3);
+    ctx.fillStyle = progressContrast ? progressContrast.color([255,255,255],[21,28,36],.5) : "rgba(255,255,255,.5)";
+    ctx.fillRect(96, 950, 558, 4);
+    ctx.fillStyle = progressContrast ? progressContrast.color([255,255,255],[21,28,36],.93) : "rgba(255,255,255,.93)";
+    ctx.fillRect(96, 950, 558 * Math.min(1, currentTime / Math.max(total, 1)), 4);
+    ctx.beginPath();
+    ctx.arc(96 + 558 * Math.min(1, currentTime / Math.max(total, 1)), 952, 8, 0, Math.PI * 2);
+    ctx.fill();
+    });
+    layout.drawGroup(ctx, project, "controls", () => {
+    ctx.fillStyle = controlContrast ? controlContrast.color([255,255,255],[21,28,36],.85) : "rgba(255,255,255,.52)";
+    ctx.font = "700 19px 'Microsoft YaHei',sans-serif";
+    ctx.fillText("↻", 96, 872);
+    ctx.fillRect(176, 850, 4, 22);
+    ctx.beginPath(); ctx.moveTo(214, 849); ctx.lineTo(192, 860); ctx.lineTo(214, 871); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = controlContrast ? controlContrast.color([255,248,244],[21,28,36],1) : "#fff8f4";
+    ctx.beginPath();
+    ctx.arc(360, 860, 29, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = controlContrast ? controlContrast.color([64,53,65],[255,255,255],1) : "#403541";
+    ctx.font = "700 21px 'Microsoft YaHei',sans-serif";
+    ctx.textAlign = "center";
+    if (mediaEl && !mediaEl.paused) {
+      ctx.fillRect(352, 849, 6, 22); ctx.fillRect(363, 849, 6, 22);
+    } else {
+      ctx.beginPath(); ctx.moveTo(355, 848); ctx.lineTo(355, 872); ctx.lineTo(372, 860); ctx.closePath(); ctx.fill();
+    }
+    ctx.textAlign = "left";
+    ctx.fillStyle = controlContrast ? controlContrast.color([255,255,255],[21,28,36],.95) : "rgba(255,255,255,.92)";
+    ctx.font = "700 28px 'Microsoft YaHei',sans-serif";
+    ctx.fillRect(542, 850, 4, 22);
+    ctx.beginPath(); ctx.moveTo(508, 849); ctx.lineTo(530, 860); ctx.lineTo(508, 871); ctx.closePath(); ctx.fill();
+    });
+    layout.drawGroup(ctx, project, "footer", () => {
+    ctx.fillStyle = footerContrast ? footerContrast.color([255,255,255],[21,28,36],.9) : "rgba(255,255,255,.76)";
     ctx.font = "600 14px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.footer || "", 520), 96, 1030);
+    });
   }
 
   function drawVinylCanvas() {
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1; ctx.filter = "none";
     const W = canvas.width;
     const H = canvas.height;
-    vinylTheme.drawBackground(ctx, project, vinylBackgroundImage, W, H);
+    let background = null;
+    if (vinylMotionFile && vinylMotionVideo.readyState >= 2 && !vinylMotionVideo.seeking && vinylMotionVideo.videoWidth) {
+      background = vinylMotionVideo;
+      if (!vinylCachedValid || performance.now()-vinylCachedAt >= 120) {
+        const sw=vinylMotionVideo.videoWidth,sh=vinylMotionVideo.videoHeight,k=Math.max(960/sw,540/sh),cw=960/k,ch=540/k;
+        vinylCachedCtx.drawImage(vinylMotionVideo,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,960,540);
+        vinylCachedValid=true;vinylCachedAt=performance.now();
+      }
+    } else if (vinylMotionFile && vinylCachedValid) background=vinylCachedFrame;
+    if (background) {
+      const sw=background.videoWidth || background.width, sh=background.videoHeight || background.height, k=Math.max(W/sw,H/sh), cw=W/k, ch=H/k;
+      ctx.drawImage(background,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,W,H);
+      if (project.vinylBackgroundBlur > 0) {ctx.save();ctx.filter=`blur(${project.vinylBackgroundBlur}px)`;ctx.drawImage(background,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,W,H);ctx.restore();}
+    } else vinylTheme.drawBackground(ctx, project, vinylBackgroundImage, W, H);
+    const lyricContrast=vinylGroupContrast("lyrics"), infoContrast=vinylGroupContrast("info"), progressContrast=vinylGroupContrast("progress"), controlContrast=vinylGroupContrast("controls"), footerContrast=vinylGroupContrast("footer");
+    layout.drawGroup(ctx, project, "cover", () => {
     vinylTheme.drawRecord(ctx, () => {
       ctx.save();
       ctx.translate(vinylTheme.LABEL.x, vinylTheme.LABEL.y);
@@ -1301,19 +1635,24 @@
         }
       }
       ctx.restore();
-    }, vinylTheme.rotationAngle(currentTime, project.vinylSecondsPerTurn));
+    }, vinylTheme.rotationAngle(currentTime, project.vinylSecondsPerTurn), false);
 
+    });
+    layout.drawGroup(ctx, project, "arm", () => vinylTheme.drawArm(ctx));
+    layout.drawGroup(ctx, project, "info", () => {
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,250,244,.94)";
+    ctx.fillStyle = infoContrast ? infoContrast.active : "rgba(255,250,244,.94)";
     ctx.font = "700 48px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.title || "未命名歌曲", 670), 1055, 170);
-    ctx.fillStyle = "rgba(221,233,250,.77)";
+    ctx.fillStyle = infoContrast ? infoContrast.activeTranslation : "rgba(221,233,250,.77)";
     ctx.font = "25px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.artist || "未填写主播", 665), 1058, 220);
-    ctx.fillStyle = "rgba(217,231,249,.57)";
+    ctx.fillStyle = infoContrast ? infoContrast.activeTranslation : "rgba(217,231,249,.57)";
     ctx.font = "20px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.album || "歌回切片", 670), 1058, 258);
 
+    });
+    layout.drawGroup(ctx, project, "lyrics", () => {
     const lines = sortedLyrics();
     const selected = Math.max(0, activeIndex(lines, currentTime));
     const center = project.lyricDisplay === "scroll" ? scrollCenterIndex(lines, currentTime) : selected;
@@ -1324,7 +1663,7 @@
     ctx.rect(1030, 296, 730, 520);
     ctx.clip();
     if (!lines.length) {
-      ctx.fillStyle = "rgba(236,243,255,.74)";
+      ctx.fillStyle = lyricContrast ? lyricContrast.active : "rgba(236,243,255,.74)";
       ctx.font = "30px 'Microsoft YaHei',sans-serif";
       ctx.fillText("导入歌词后，会在这里逐句浮现", 1058, 557);
     } else {
@@ -1338,11 +1677,11 @@
         const entering = active && project.lyricDisplay === "scroll" && selected > 0
           ? Math.max(0, Math.min(1, center - selected + 1)) : 1;
         ctx.globalAlpha = edge * (active ? entering : Math.max(.16, .52 - Math.abs(index - center) * .1));
-        ctx.fillStyle = active ? "#fffaf4" : "#d1dded";
+        ctx.fillStyle = lyricContrast ? (active ? lyricContrast.active : lyricContrast.idle) : (active ? "#fffaf4" : "#d1dded");
         ctx.font = (active ? "700 36px " : "500 29px ") + "'Microsoft YaHei',sans-serif";
         ctx.fillText(fitText(line.text || "（空白歌词）", 650), 1058, y);
         if (line.translation) {
-          ctx.fillStyle = active ? "#f0e3cf" : "#b9cbe1";
+          ctx.fillStyle = lyricContrast ? (active ? lyricContrast.activeTranslation : lyricContrast.idleTranslation) : (active ? "#f0e3cf" : "#b9cbe1");
           ctx.font = "20px 'Microsoft YaHei',sans-serif";
           ctx.fillText(fitText(line.translation, 650), 1060, y + 30);
         }
@@ -1351,23 +1690,27 @@
     ctx.restore();
     ctx.globalAlpha = 1;
 
+    });
+    layout.drawGroup(ctx, project, "progress", () => {
     const total = mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration;
     const progress = Math.min(1, currentTime / Math.max(total, 1));
-    ctx.fillStyle = "rgba(244,249,255,.40)";
+    ctx.fillStyle = progressContrast ? progressContrast.color([244,249,255],[21,28,36],.55) : "rgba(244,249,255,.40)";
     ctx.fillRect(110, 946, 1700, 3);
-    ctx.fillStyle = "#f2d99f";
+    ctx.fillStyle = progressContrast ? progressContrast.active : "#f2d99f";
     ctx.fillRect(110, 946, 1700 * progress, 3);
     ctx.beginPath(); ctx.arc(110 + 1700 * progress, 947, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(238,246,255,.83)";
+    ctx.fillStyle = progressContrast ? progressContrast.active : "rgba(238,246,255,.83)";
     ctx.font = timeFont(20);
     ctx.textAlign = "left"; ctx.fillText(formatTime(currentTime), 110, 922);
     ctx.textAlign = "right"; ctx.fillText(formatTime(total), 1810, 922);
 
-    ctx.fillStyle = "rgba(255,250,244,.9)";
+    });
+    layout.drawGroup(ctx, project, "controls", () => {
+    ctx.fillStyle = controlContrast ? controlContrast.active : "rgba(255,250,244,.9)";
     ctx.beginPath(); ctx.moveTo(876, 994); ctx.lineTo(854, 1008); ctx.lineTo(876, 1022); ctx.closePath(); ctx.fill();
     ctx.fillRect(850, 995, 4, 27);
     ctx.beginPath(); ctx.arc(960, 1008, 33, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#223657";
+    ctx.fillStyle = controlContrast ? controlContrast.color([34,54,87],[255,255,255],1) : "#223657";
     if (mediaEl && !mediaEl.paused) {
       ctx.beginPath(); ctx.roundRect(951, 993, 7, 30, 3.5); ctx.fill();
       ctx.beginPath(); ctx.roundRect(963, 993, 7, 30, 3.5); ctx.fill();
@@ -1376,23 +1719,31 @@
       ctx.lineTo(973, 1005); ctx.quadraticCurveTo(977, 1008, 973, 1011);
       ctx.lineTo(957, 1024); ctx.quadraticCurveTo(954, 1026, 954, 1023); ctx.closePath(); ctx.fill();
     }
-    ctx.fillStyle = "rgba(255,250,244,.9)";
+    ctx.fillStyle = controlContrast ? controlContrast.active : "rgba(255,250,244,.9)";
     ctx.beginPath(); ctx.moveTo(1044, 994); ctx.lineTo(1066, 1008); ctx.lineTo(1044, 1022); ctx.closePath(); ctx.fill();
     ctx.fillRect(1067, 995, 4, 27);
+    });
+    layout.drawGroup(ctx, project, "footer", () => {
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(238,246,255,.58)";
+    ctx.fillStyle = footerContrast ? footerContrast.active : "rgba(238,246,255,.58)";
     ctx.font = "18px 'Microsoft YaHei',sans-serif";
     ctx.fillText(fitText(project.footer || "", 500), 110, 1022);
+    });
   }
 
   function drawPreview() {
+    layoutUi?.refresh();
+    const customized = Object.values(project.layouts?.[project.theme] || {}).some(t => t.x || t.y || t.scale !== 1 || !t.visible);
+    const directOption = el["export-mode"].querySelector('option[value="video-direct"]');
+    directOption.textContent = "视频直合 60 帧";
+    document.getElementById("layout-export-note").classList.toggle("hidden", !customized);
     const W = canvas.width;
     const H = canvas.height;
     const palette = themeColors();
     if (project.theme === "center-record") {
       centerRecord.draw(ctx, project, {lines: sortedLyrics(), seconds: currentTime,
         duration: mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration, drawCover, parseTime});
-      return;
+      pendantUi?.drawLayer('top'); return;
     }
     if (project.theme === "hydrogen-player") {
       hydrogenTheme.draw(ctx, project, {
@@ -1400,15 +1751,15 @@
         duration: mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration,
         playing: !!mediaEl && !mediaEl.paused, drawCover, parseTime
       });
-      return;
+      pendantUi?.drawLayer('top'); return;
     }
     if (project.theme === "flow-player") {
       drawPlayerCanvas();
-      return;
+      pendantUi?.drawLayer('top'); return;
     }
     if (project.theme === "vinyl-player") {
       drawVinylCanvas();
-      return;
+      pendantUi?.drawLayer('top'); return;
     }
     if (project.theme === "rainy-night") {
       const night = ctx.createLinearGradient(0, 0, W, H);
@@ -1537,9 +1888,18 @@
     ctx.textAlign = "left";
   }
 
+  let lastMotionPreviewAt=0;
   function animationLoop() {
+    pendantUi?.sync();
+    syncFlowBackground(); syncVinylMotion();
     if (mediaEl === video && !video.paused && typeof video.requestVideoFrameCallback === "function") {
-      scheduleVideoFrameDraw();
+      currentTime=video.currentTime;
+      if (window.SongcutPendants.hasActiveMotion(project,currentTime)) {
+        cancelVideoFrameDraw();
+        if (performance.now()-lastMotionPreviewAt>=15.5) {
+          lastMotionPreviewAt=performance.now();updateTransport();drawPreview();
+        }
+      } else scheduleVideoFrameDraw();
     } else if (mediaEl && !mediaEl.paused) {
       currentTime = mediaEl.currentTime;
       updateTransport();
@@ -1693,10 +2053,10 @@
 
     const canvasPoint = event => {
       const rect = canvas.getBoundingClientRect();
-      return {
+      return layout.unmapPoint(project,"cover", {
         x: (event.clientX - rect.left) * canvas.width / rect.width,
         y: (event.clientY - rect.top) * canvas.height / rect.height
-      };
+      });
     };
     const activeFrame = () => project.theme === "flow-player"
       ? { x: 94, y: 126, size: 560 }
@@ -1704,6 +2064,7 @@
       : project.theme === "vinyl-player" ? vinylTheme.LABEL
       : project.theme === "hydrogen-player" ? hydrogenTheme.ART : coverFrame;
     const insideCover = point => {
+      if (layoutUi?.editing() || !layout.transform(project,"cover").visible) return false;
       const frame = activeFrame();
       if (["vinyl-player", "center-record"].includes(project.theme)) {
         return Math.hypot(point.x - frame.cx, point.y - frame.cy) <= frame.radius;
@@ -1776,12 +2137,14 @@
     });
     el["vinyl-speed"].addEventListener("change", saveDraft);
     el["vinyl-bg-video"].addEventListener("click", () => {
+      clearVinylMotion(); project.vinylMotionName = ""; vinylMotionStatus();
       project.vinylBackgroundMode = "video-color";
       updateVinylBackgroundControls();
       saveDraft();
       drawPreview();
     });
     el["vinyl-bg-image"].addEventListener("click", () => {
+      clearVinylMotion(); project.vinylMotionName = ""; vinylMotionStatus();
       project.vinylBackgroundMode = "custom-image";
       updateVinylBackgroundControls();
       saveDraft();
@@ -1803,6 +2166,7 @@
         const cropW = 1920 / scale, cropH = 1080 / scale;
         target.drawImage(bitmap, (bitmap.width - cropW) / 2, (bitmap.height - cropH) / 2,
           cropW, cropH, 0, 0, 1920, 1080);
+        clearVinylMotion(); project.vinylMotionName = ""; vinylMotionStatus();
         project.vinylBackgroundData = prepared.toDataURL("image/jpeg", .86);
         project.vinylBackgroundMode = "custom-image";
         loadVinylBackgroundData(project.vinylBackgroundData);
@@ -1835,6 +2199,7 @@
       const next = el["theme-select"].value;
       if (next === "hydrogen-player" && project.theme !== next) project.lyricDisplay = "scroll";
       project.theme = next;
+      pendantUi?.refresh();
       updateThemeControls(); updateLyricDisplayButtons(); saveDraft(); drawPreview();
     });
     el["center-record-speed"].addEventListener("input", () => {
@@ -1889,8 +2254,18 @@
     });
     el["add-line"].addEventListener("click", addLine);
     el["lrc-import"].addEventListener("click", importLrc);
+    document.getElementById("translation-import").addEventListener("click", () => applyTranslations(document.getElementById("translation-text").value));
+    document.getElementById("translation-file").addEventListener("change", importTranslationFile);
     el["lyrics-file-input"].addEventListener("change", importLyricFile);
     el["project-save"].addEventListener("click", saveJson);
+    document.getElementById('draft-backup-save').addEventListener('click',async()=>{
+      try {
+        const backup=await window.SongcutPendantStorage.readBackup();
+        if(!backup)throw new Error('没有找到备份');
+        downloadBlob(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),'歌切制作台-冲突前草稿.json');
+        status('已下载冲突前草稿。');
+      } catch(error) {status('读取草稿备份失败：'+(error?.message||String(error)),true);}
+    });
     el["export-png"].addEventListener("click", exportPng);
     el["export-video"].addEventListener("click", exportVideo);
     el["shutdown-studio"].addEventListener("click", closeStudio);
@@ -1901,7 +2276,10 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
+          clearFlowBackground(); clearVinylMotion();
           project = normalizeProject(JSON.parse(String(reader.result)));
+          pendantUi?.clearCache(); pendantUi?.refresh();
+          flowBackgroundStatus(); vinylMotionStatus();
           loadCoverData(project.coverData);
           loadVinylBackgroundData(project.vinylBackgroundData);
           updateThemeControls();
@@ -1921,6 +2299,92 @@
     });
   }
 
+  layoutUi = layout.attach({canvas,getProject:()=>project,onChange:()=>{drawPreview();saveDraft();},isLocked:()=>!!exportState});
+  pendantUi = window.SongcutPendantManager.create({canvas,getProject:()=>project,getTime:()=>currentTime,getMedia:()=>mediaEl,onChange:()=>{drawPreview();saveDraft();},onStatus:status,isLocked:()=>!!exportState});
+  window.SongcutPendantBeforeGroup = id => pendantUi?.drawLayer(id);
+  pendantUi.refresh();
+  document.getElementById("flow-bg-input").addEventListener("change", async event => {
+    const file=event.target.files?.[0]; if (!file) return;
+    const token=++flowBackgroundToken; flowBackgroundLoading=true; document.getElementById("flow-bg-status").textContent="正在加载背景……";
+    let url="";
+    try {
+      let preview=file;
+      if (file.type === "image/gif" || /\.gif$/i.test(file.name)) {
+        const response=await fetch("/api/gif-preview",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
+        if (!response.ok) {const err=await response.json(); throw new Error(err.error || "GIF 读取失败");}
+        preview=await response.blob();
+      }
+      url=URL.createObjectURL(preview); const probe=document.createElement("video"); probe.muted=true; probe.preload="auto"; probe.src=url;
+      await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error("背景加载超时")),15000); probe.onloadeddata=()=>{clearTimeout(timer);resolve();}; probe.onerror=()=>{clearTimeout(timer);reject(new Error("背景格式无法播放"));};});
+      if (token !== flowBackgroundToken) return;
+      clearFlowBackground(); flowBackgroundFile=file; flowBackgroundURL=url; url=""; flowBackgroundVideo.src=flowBackgroundURL; flowBackgroundVideo.load();
+      project.flowBackgroundName=file.name; flowBackgroundStatus(); saveDraft(); drawPreview();
+    } catch(error) { if(token === flowBackgroundToken) { flowBackgroundStatus(); status("背景导入失败："+(error?.message || String(error)),true); } }
+    finally {if(url) URL.revokeObjectURL(url); if(token === flowBackgroundToken) flowBackgroundLoading=false; event.target.value="";}
+  });
+  document.getElementById("flow-bg-blur").addEventListener("input", event => {
+    project.flowBackgroundBlur = Math.max(0, Math.min(30, Number(event.target.value) || 0));
+    document.getElementById("flow-bg-blur-value").textContent = String(project.flowBackgroundBlur);
+    contrastSampleAt = 0; saveDraft(); drawPreview();
+  });
+  document.getElementById("flow-bg-remove").addEventListener("click",()=>{clearFlowBackground();project.flowBackgroundName="";flowBackgroundStatus();saveDraft();drawPreview();});
+  flowBackgroundVideo.addEventListener("loadeddata", async () => {
+    if (!mediaEl || mediaEl.paused) {
+      flowBackgroundPriming = true;
+      try {
+        await flowBackgroundVideo.play();
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 400);
+          if (typeof flowBackgroundVideo.requestVideoFrameCallback === "function") flowBackgroundVideo.requestVideoFrameCallback(() => {clearTimeout(timer);resolve();});
+        });
+      } catch (_) { /* may require user interaction */ }
+      flowBackgroundPriming = false;
+    }
+    syncFlowBackground(); drawPreview();
+  });
+  flowBackgroundVideo.addEventListener("seeked",drawPreview);
+  document.getElementById("vinyl-motion-input").addEventListener("change", async event => {
+    const file=event.target.files?.[0]; if (!file) return;
+    const token=++vinylMotionToken; vinylMotionLoading=true; document.getElementById("vinyl-motion-status").textContent="正在加载背景……";
+    let url="";
+    try {
+      let preview=file;
+      if (file.type === "image/gif" || /\.gif$/i.test(file.name)) {
+        const response=await fetch("/api/gif-preview",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
+        if (!response.ok) {const err=await response.json(); throw new Error(err.error || "GIF 读取失败");}
+        preview=await response.blob();
+      }
+      url=URL.createObjectURL(preview); const probe=document.createElement("video"); probe.muted=true; probe.preload="auto"; probe.src=url;
+      await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error("背景加载超时")),15000); probe.onloadeddata=()=>{clearTimeout(timer);resolve();}; probe.onerror=()=>{clearTimeout(timer);reject(new Error("背景格式无法播放"));};});
+      if (token !== vinylMotionToken) return;
+      clearVinylMotion(); vinylMotionFile=file; vinylMotionURL=url; url=""; vinylMotionVideo.src=vinylMotionURL; vinylMotionVideo.load();
+      project.vinylMotionName=file.name; vinylMotionStatus(); saveDraft(); drawPreview();
+    } catch(error) { if(token === vinylMotionToken) { vinylMotionStatus(); status("背景导入失败："+(error?.message || String(error)),true); } }
+    finally {if(url) URL.revokeObjectURL(url); if(token === vinylMotionToken) vinylMotionLoading=false; event.target.value="";}
+  });
+  document.getElementById("vinyl-motion-blur").addEventListener("input", event => {
+    project.vinylBackgroundBlur = Math.max(0, Math.min(30, Number(event.target.value) || 0));
+    document.getElementById("vinyl-motion-blur-value").textContent = String(project.vinylBackgroundBlur);
+    vinylContrastSampleAt = 0; saveDraft(); drawPreview();
+  });
+  document.getElementById("vinyl-motion-remove").addEventListener("click",()=>{clearVinylMotion();project.vinylMotionName="";vinylMotionStatus();saveDraft();drawPreview();});
+  vinylMotionVideo.addEventListener("loadeddata", async () => {
+    if (!mediaEl || mediaEl.paused) {
+      vinylMotionPriming = true;
+      try {
+        await vinylMotionVideo.play();
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 400);
+          if (typeof vinylMotionVideo.requestVideoFrameCallback === "function") vinylMotionVideo.requestVideoFrameCallback(() => {clearTimeout(timer);resolve();});
+        });
+      } catch (_) { /* may require user interaction */ }
+      vinylMotionPriming = false;
+    }
+    syncVinylMotion(); drawPreview();
+  });
+  vinylMotionVideo.addEventListener("seeked",drawPreview);
+  vinylMotionStatus();
+  flowBackgroundStatus();
   bindMetadata();
   bindMedia();
   bindVideoFraming();
@@ -1934,5 +2398,10 @@
   updateMetadataFields();
   renderLyricEditor();
   drawPreview();
+  document.getElementById('draft-backup-save').hidden=!draftBackupAvailable;
+  if(!draftStorageReadable) {
+    el['save-state'].textContent='草稿读取失败，请保存 JSON';
+    status('本机草稿读取失败，已暂停自动保存以保护原有数据。请保存当前 JSON，并检查浏览器存储权限后重新打开。',true);
+  }
   requestAnimationFrame(animationLoop);
 })();

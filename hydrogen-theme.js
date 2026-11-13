@@ -133,13 +133,19 @@
     return layoutPrepared(prepareLyrics(lines, parseTime, measure), seconds, scrolling);
   }
 
-  function text(ctx, value, x, y, size, width, color = WHITE, bold = false, mono = false) {
+  let hydrogenTextCache = null;
+  function text(ctx, value, x, y, size, width, color = WHITE, bold = false, mono = false, blur = 0) {
     ctx.font = (bold ? "700 " : "") + size + "px " + (mono ? "Consolas,monospace" : "'Microsoft YaHei',sans-serif");
     ctx.fillStyle = color;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     const fitted = width ? wrapText(value, s => ctx.measureText(s).width, width, 1)[0] : String(value);
-    ctx.fillText(fitted, x, y);
+    if (blur && root.SongcutFlowTextCache && typeof document !== "undefined") {
+      if (!hydrogenTextCache) hydrogenTextCache = root.SongcutFlowTextCache.createFlowTextCache(() => document.createElement("canvas"));
+      hydrogenTextCache.draw(ctx, fitted, x, y, blur);
+    } else {
+      ctx.fillText(fitted, x, y);
+    }
   }
 
   function corner(ctx, x, y, dx, dy, length = 43) {
@@ -149,6 +155,7 @@
   let cachedKey = "", cachedRows = [];
   function draw(ctx, project, options) {
     const { lines, seconds, duration, playing, drawCover, parseTime } = options;
+    const group = (id, draw) => root.SongcutLayout ? root.SongcutLayout.drawGroup(ctx,project,id,draw) : draw();
     const light = project.hydrogenAppearance === "light";
     const ink = light ? "#101c23" : WHITE, muted = light ? "#4b606a" : "#c4ced5";
     const idle = light ? "#304853" : WHITE, sub = light ? "#5a707a" : "#c4ced5";
@@ -157,6 +164,7 @@
     ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
     for (const [x, y] of [[48,92],[534,92],[48,1020],[534,1020]]) ctx.fillStyle = ink, ctx.fillRect(x - 8,y - 8,16,16);
     for (const [x, y] of [[574,92],[1868,92],[574,1020],[1868,1020]]) ctx.strokeRect(x - 8,y - 8,16,16);
+    group("cover", () => {
     ctx.save();
     ctx.beginPath(); ctx.rect(ART.x,ART.y,ART.size,ART.size); ctx.clip();
     drawCover(ART.x, ART.y, ART.size);
@@ -164,6 +172,8 @@
     ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
     corner(ctx, 64, 116, 1, 1); corner(ctx, 512, 116, -1, 1);
     corner(ctx, 64, 564, 1, -1); corner(ctx, 512, 564, -1, -1);
+    });
+    group("header", () => {
     text(ctx, project.artist || "主播名称", 48, 26, 32, 310, ink, true);
     ctx.save();
     ctx.font = "700 16px 'Microsoft YaHei',sans-serif";
@@ -178,6 +188,8 @@
     ctx.fillText(headerTitle,398+headerWidth/2+(titleMetrics.actualBoundingBoxLeft-titleMetrics.actualBoundingBoxRight)/2,
       44+(titleMetrics.actualBoundingBoxAscent-titleMetrics.actualBoundingBoxDescent)/2);
     ctx.restore();
+    });
+    group("info", () => {
     const title = project.title || "未命名歌曲";
     let titleSize = 32;
     while (titleSize > 22) {
@@ -188,6 +200,8 @@
     ctx.fillStyle = ink; ctx.fillRect(78, 588, 5, 35);
     text(ctx, title, 96, 588, titleSize, 402, ink, true);
     text(ctx, [project.artist || "未填写主播",project.album].filter(Boolean).join(" / "), 78, 642, 14, 420, muted);
+    });
+    group("progress", () => {
     const clock = s => {
       const whole = Math.max(0, Math.floor(s)), hours = Math.floor(whole / 3600);
       return (hours ? String(hours).padStart(2,"0") + ":" : "") + String(Math.floor(whole / 60) % 60).padStart(2,"0") + ":" + String(whole % 60).padStart(2,"0");
@@ -199,15 +213,21 @@
     ctx.strokeStyle = ink; ctx.lineWidth = 1;
     ctx.strokeRect(78.5,724.5,419,16);
     ctx.fillStyle = ink; ctx.fillRect(79,725,418 * Math.max(0,Math.min(1,seconds / Math.max(duration,.001))), 15);
+    });
+    group("controls", () => {
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(185,804); ctx.lineTo(150,825); ctx.lineTo(185,846); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(395,804); ctx.lineTo(430,825); ctx.lineTo(395,846); ctx.stroke();
     if (playing) { ctx.fillRect(278, 802, 2, 46); ctx.fillRect(307, 802, 2, 46); }
     else { ctx.beginPath(); ctx.moveTo(281,802); ctx.lineTo(281,848); ctx.lineTo(314,825); ctx.closePath(); ctx.stroke(); }
+    });
+    group("volume", () => {
     ctx.lineWidth = 1; ctx.strokeRect(78.5,908.5,419,16);
     ctx.fillRect(79,909,418,15);
     text(ctx, "VOLUME", 78, 930, 15, null, ink, false, true);
     text(ctx, "100", 464, 930, 15, null, ink, false, true);
+    });
+    group("lyrics", () => {
     // These marks are part of the video layout; the workbench controls remain outside the canvas.
     const key = JSON.stringify(lines.map(line => [line.time, line.text, line.translation]));
     if (key !== cachedKey) {
@@ -247,10 +267,10 @@
       }
       const drawRowText = dark => {
         ctx.save();
-        ctx.filter = row.blur ? "blur(" + row.blur + "px)" : "none";
+        ctx.filter = "none";
         ctx.translate(LYRICS.textX,faceTop+10); ctx.scale(row.scale,row.scale);
-        row.main.forEach((line, i) => text(ctx, line, 0, i * 34, 28, null, dark ? "#111820" : idle, true));
-        if (row.translation) text(ctx, row.translation, 0, 2 + row.main.length * 34, 18, null, dark ? "#17202a" : sub);
+        row.main.forEach((line, i) => text(ctx, line, 0, i * 34, 28, null, dark ? "#111820" : idle, true, false, row.blur));
+        if (row.translation) text(ctx, row.translation, 0, 2 + row.main.length * 34, 18, null, dark ? "#17202a" : sub, false, false, row.blur);
         ctx.restore();
       };
       drawRowText(row.fill === 1);
@@ -262,8 +282,11 @@
       }
     }
     ctx.restore();
+    });
+    group("footer", () => {
     text(ctx, project.footer || "CREATED LOCALLY", 78, 1041, 13, 650, muted, false, true);
     text(ctx, "1920 x 1080 / LYRIC VIDEO", 1564, 1041, 13, 300, muted, false, true);
+    });
     ctx.restore();
   }
 

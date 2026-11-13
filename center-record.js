@@ -27,6 +27,7 @@
     const gradient=ctx.createLinearGradient(0,0,0,1080);
     gradient.addColorStop(0,colors[0]); gradient.addColorStop(.55,colors[1]); gradient.addColorStop(1,"#05070c");
     ctx.save(); ctx.fillStyle=gradient; ctx.fillRect(0,0,1920,1080);
+    if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('cover');
     ctx.shadowColor="rgba(0,0,0,.45)"; ctx.shadowBlur=32; ctx.shadowOffsetY=12;
     ctx.fillStyle="#0c0d10"; ctx.beginPath(); ctx.arc(960,410,260,0,Math.PI*2); ctx.fill();
     ctx.shadowColor="transparent"; ctx.shadowBlur=0; ctx.shadowOffsetY=0;
@@ -40,6 +41,7 @@
     ctx.save(); ctx.beginPath(); ctx.arc(960,410,160,0,Math.PI*2); ctx.clip();
     ctx.translate(800,250); ctx.scale(320/643,320/643); opts.drawCover(0,0,643);
     ctx.restore(); ctx.restore();
+    if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('arm');
     ctx.strokeStyle="#f6f4f1"; ctx.lineWidth=12; ctx.lineCap="round"; ctx.lineJoin="round";
     ctx.beginPath(); ctx.moveTo(960,34); ctx.lineTo(980,135); ctx.lineTo(1001,188); ctx.lineTo(1094,270); ctx.stroke();
     ctx.fillStyle="#f8f7f5"; ctx.beginPath(); ctx.arc(960,34,16,0,Math.PI*2); ctx.fill();
@@ -48,14 +50,17 @@
       ctx.font=size+"px 'Microsoft YaHei',sans-serif"; ctx.textAlign="center"; ctx.textBaseline="top"; ctx.fillStyle=color;
       ctx.fillText(hydrogen.wrapText(value,s=>ctx.measureText(s).width,maxWidth,1)[0],960,y);
     }
+    if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('info');
     line(project.title||"未命名歌曲",715,44,"#f4f1ef",1000);
     line(project.artist||"未填写主播",778,25,"#b8abb0",1000);
+    if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('lyrics');
     for(const row of lyricMotion(opts.lines,opts.seconds,opts.parseTime)) {
       ctx.globalAlpha=row.alpha;
       line(row.line.text||"（空白歌词）",862+row.offset,31,"#ece3e5",1400);
       if(row.line.translation) line(row.line.translation,910+row.offset,20,"#b8a9ae",1400);
     }
     ctx.globalAlpha=1;
+    if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('progress');
     const rgb=colors[1].slice(1).match(/../g).map(v=>Math.min(255,Math.round(parseInt(v,16)*2.4+65)));
     const color="rgb("+rgb.join(",")+")", width=1920*Math.max(0,Math.min(1,opts.seconds/Math.max(opts.duration,.001)));
     if(width>0) {

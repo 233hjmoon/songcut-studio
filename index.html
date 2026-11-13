@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=pendant1">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◉</span><div><strong>歌切制作台</strong><small>LYRIC VIDEO STUDIO</small></div></div>
     <div class="top-actions">
-      <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="paper">暖纸唱片</option><option value="rainy-night">雨后便利店</option></select></label>
+      <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option></select></label>
       <label class="button ghost" for="project-import">导入 JSON</label>
       <input id="project-import" type="file" accept=".json,application/json" hidden>
       <button id="project-save" class="button ghost" type="button">保存 JSON</button>
+      <button id="draft-backup-save" class="button ghost" type="button" hidden>下载冲突前草稿</button>
       <button id="export-png" class="button ghost" type="button">导出当前画面</button>
       <label class="export-mode">导出方式<select id="export-mode" aria-label="视频导出方式"><option value="video-direct">视频直合 60 帧</option><option value="direct" selected>直接合成 30 帧</option><option value="record">实时录制</option></select></label>
       <button id="export-video" class="button primary" type="button">导出视频</button>
@@ -29,7 +30,8 @@
   <main class="workspace">
     <section class="preview-column" aria-label="视频预览">
       <div class="section-heading"><div><span class="eyebrow">LIVE CANVAS / 16:9</span><h1>实时预览</h1></div><span id="save-state" class="save-state">本地草稿</span></div>
-      <div class="canvas-frame"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas></div>
+      <div class="layout-toolbar"><span>选中元素 · 拖动位置 · 右下角等比缩放</span><button id="layout-edit" class="button ghost" type="button" aria-pressed="false">编辑排版</button></div>
+      <div class="canvas-frame"><div class="canvas-stage"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg><svg id="pendant-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="挂件拖动区域"></svg></div></div>
       <div class="transport">
         <button id="prev-line" type="button" title="上一句" aria-label="上一句">⟵</button>
         <button id="play-toggle" class="play-button" type="button" aria-label="播放"><svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.8c0-1.1 1.2-1.7 2.2-1.1l8.1 5.1a1.4 1.4 0 0 1 0 2.4l-8.1 5.1A1.4 1.4 0 0 1 8 17.2z"/></svg></button>
@@ -40,10 +42,62 @@
       <div id="export-status" class="export-status" role="status" aria-live="polite">素材仅送往本机合成服务，不会上传到互联网。</div>
       <button id="cancel-export" class="button cancel hidden" type="button">停止合成</button>
       <p class="hint">导入视频后默认使用 60 帧视频直合；也可切换原来的直接合成或实时录制。</p>
+      <p id="layout-export-note" class="layout-export-note hidden">自定义排版将通过 FFmpeg 合成，编辑框不会出现在成片中。</p>
     </section>
 
     <aside class="editor" aria-label="内容编辑">
       <div class="editor-header"><span class="eyebrow">CONTENT</span><h2>内容编排</h2><p>导入歌曲，给歌词逐句打点，预览并导出。</p></div>
+
+      <section class="editor-section layout-section" aria-label="自由排版">
+        <div class="editor-section-title"><span class="number">L</span><h3>自由排版</h3></div>
+        <p id="layout-unavailable" class="field-note hidden">选择“流光播放器”“黑胶歌词”或“氢音播放器”即可编辑排版。</p>
+        <div id="layout-panel">
+          <label class="layout-select-label" for="layout-group">当前元素<select id="layout-group" aria-label="排版元素"></select></label>
+          <label class="layout-visible-label"><input id="layout-visible" type="checkbox" checked>在画面中显示</label>
+          <div class="layout-values">
+            <label>左右偏移 <small>px</small><input id="layout-x" type="number" min="-1920" max="1920" step="0.1" value="0"></label>
+            <label>上下偏移 <small>px</small><input id="layout-y" type="number" min="-1080" max="1080" step="0.1" value="0"></label>
+            <label>等比缩放 <small>%</small><input id="layout-scale" type="number" min="25" max="200" step="0.1" value="100"></label>
+          </div>
+          <div class="layout-reset-actions"><button id="layout-reset-one" class="button ghost" type="button">恢复当前元素</button><button id="layout-reset-theme" class="button ghost" type="button">恢复本主题排版</button></div>
+          <div class="layout-presets">
+            <label class="layout-select-label">预设名称<input id="preset-name" maxlength="60" autocomplete="off" placeholder="例如：常用歌词布局"></label>
+            <button id="preset-save" class="button ghost" type="button">保存当前布局</button>
+            <label class="layout-select-label">本主题的预设<select id="preset-list" aria-label="布局预设"></select></label>
+            <div class="layout-reset-actions"><button id="preset-apply" class="button ghost" type="button">应用预设</button><button id="preset-delete" class="button ghost" type="button">删除预设</button></div>
+            <div class="layout-reset-actions"><button id="preset-export" class="button ghost" type="button">导出所有预设</button><label class="button ghost" for="preset-import">导入预设</label><input id="preset-import" type="file" accept=".json,application/json" hidden></div>
+            <p id="preset-status" class="field-note" role="status" aria-live="polite"></p>
+          </div>
+          <p class="field-note">点击预览上方“编辑排版”后可拖动；点击“完成排版”后可调整封面内部画面。隐藏元素可从列表重新显示。每个主题单独保存，也会写入项目 JSON。</p>
+        </div>
+      </section>
+
+      <section class="editor-section pendant-section" aria-label="画面挂件">
+        <div class="editor-section-title"><span class="number">✦</span><h3>画面挂件</h3></div>
+        <p class="field-note">图片、GIF 或视频可作为画面挂件；各主题独立保存。项目 JSON 会包含挂件素材，文件可能较大。</p>
+        <label class="button ghost" for="pendant-file">＋ 添加挂件</label>
+        <input id="pendant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime" multiple hidden>
+        <button id="pendant-edit" class="button ghost" type="button" aria-pressed="false">编辑挂件位置</button>
+        <label class="layout-select-label">选择挂件<select id="pendant-select" aria-label="选择挂件"></select></label>
+        <div id="pendant-fields" hidden>
+          <div class="layout-values">
+            <label>中心 X<input id="pendant-x" type="number" step="1"></label>
+            <label>中心 Y<input id="pendant-y" type="number" step="1"></label>
+            <label>宽度<input id="pendant-width" type="number" min="1" step="1"></label>
+            <label>高度<input id="pendant-height" type="number" min="1" step="1"></label>
+            <label>旋转角度<input id="pendant-angle" type="number" step="1"></label>
+            <label>开始时间（秒）<input id="pendant-start" type="number" min="0" step="0.01"></label>
+            <label>结束时间（秒）<input id="pendant-end" type="number" min="0" step="0.01" placeholder="留空为全程"></label>
+          </div>
+          <label class="layout-select-label">显示层级<select id="pendant-layer"></select></label>
+          <label class="layout-visible-label"><input id="pendant-visible" type="checkbox">显示挂件</label>
+          <label class="layout-visible-label"><input id="pendant-squash" type="checkbox">节奏挤压动效</label>
+          <p class="field-note">开启后挂件会随歌曲进度平滑压扁、变宽并恢复；暂停时停住。</p>
+          <label class="layout-visible-label"><input id="pendant-muted" type="checkbox">静音（仅视频）</label>
+          <div class="layout-reset-actions"><button id="pendant-up" class="button ghost" type="button">上移一层</button><button id="pendant-down" class="button ghost" type="button">下移一层</button><button id="pendant-remove" class="button ghost" type="button">删除挂件</button></div>
+        </div>
+        <p id="pendant-status" class="field-note" role="status"></p>
+      </section>
 
       <section class="editor-section">
         <div class="editor-section-title"><span class="number">01</span><h3>素材</h3></div>
@@ -69,6 +123,17 @@
           </div>
           <p id="visual-help" class="field-note">导入视频或封面后，可在预览中的画面上拖动，并用滑杆或鼠标滚轮缩放。</p>
         </div>
+        <div id="flow-background-controls" class="vinyl-background-controls hidden">
+          <div class="visual-controls-heading"><strong>流光背景</strong><span>背景画面独立于歌曲和封面</span></div>
+          <label class="button ghost" for="flow-bg-input">＋ 导入背景视频 / GIF</label>
+          <input id="flow-bg-input" type="file" accept="video/*,.gif,image/gif" hidden>
+          <div class="vinyl-speed-control">
+            <label for="flow-bg-blur">背景模糊度 <output id="flow-bg-blur-value" for="flow-bg-blur">0</output></label>
+            <input id="flow-bg-blur" type="range" min="0" max="30" step="1" value="0" aria-label="背景模糊度">
+          </div>
+          <button id="flow-bg-remove" class="remove-cover" type="button">恢复取色背景</button>
+          <p id="flow-bg-status" class="field-note">背景静音播放，时长不足会循环；重新打开项目后需要重新选择素材。</p>
+        </div>
         <div id="hydrogen-background-controls" class="hydrogen-background-controls hidden">
           <div class="visual-controls-heading"><strong>氢音主题背景</strong><span>从当前封面或视频画面取色</span></div>
           <label for="hydrogen-appearance">画面配色</label>
@@ -85,11 +150,17 @@
           <input id="center-record-speed" type="range" min="5" max="80" step="1" value="40" aria-label="居中唱片每圈所需秒数"></div>
         </div>
         <div id="vinyl-background-controls" class="vinyl-background-controls hidden">
-          <div class="visual-controls-heading"><strong>黑胶主题背景</strong><span>仅在工作台设置</span></div>
+          <div class="visual-controls-heading"><strong>黑胶主题背景</strong><span>背景素材与唱片独立</span></div>
           <div class="vinyl-background-switch" role="group" aria-label="黑胶主题背景来源">
             <button id="vinyl-bg-video" type="button" aria-pressed="true">视频取色渐变</button>
             <button id="vinyl-bg-image" type="button" aria-pressed="false">自定义图片</button>
           </div>
+          <label class="button ghost vinyl-background-upload" for="vinyl-motion-input">＋ 导入背景视频 / GIF</label>
+          <input id="vinyl-motion-input" type="file" accept="video/*,.gif,image/gif" hidden>
+          <div class="vinyl-speed-control"><label for="vinyl-motion-blur">动态背景模糊度 <output id="vinyl-motion-blur-value">0</output></label>
+          <input id="vinyl-motion-blur" type="range" min="0" max="30" step="1" value="0"></div>
+          <button id="vinyl-motion-remove" class="remove-cover" type="button">移除动态背景</button>
+          <p id="vinyl-motion-status" class="field-note">动态背景静音循环，重新打开项目需重新选择素材。</p>
           <label class="button ghost vinyl-background-upload" for="vinyl-bg-input">＋ 导入背景图片</label>
           <input id="vinyl-bg-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
           <button id="vinyl-bg-remove" class="remove-cover" type="button" disabled>移除背景图片</button>
@@ -131,6 +202,13 @@
           <input id="lyrics-file-input" type="file" accept=".txt,.lrc,text/plain" hidden>
           <span id="lyrics-file-name">支持 [00:12.50]（歌词）和普通 LRC；导入时追加到现有歌词。</span>
         </div>
+        <details class="import-lrc translation-import">
+          <summary>批量导入翻译</summary>
+          <p class="field-note">先导入原文歌词，再粘贴翻译或选择 TXT / LRC。带时间戳时按时间匹配；无时间戳时按歌词显示顺序逐行对应，空行保留对应位置。已有翻译不会覆盖。</p>
+          <textarea id="translation-text" rows="5" placeholder="[00:12.95]第一句翻译&#10;[00:15.52]第二句翻译" aria-label="粘贴翻译"></textarea>
+          <div class="translation-actions"><button id="translation-import" class="button ghost" type="button">导入翻译</button><label class="button ghost" for="translation-file">选择 TXT / LRC 翻译文件</label><input id="translation-file" type="file" accept=".txt,.lrc,text/plain" hidden></div>
+          <p id="translation-result" class="field-note" role="status" aria-live="polite"></p>
+        </details>
         <div class="lyric-offset-control">
           <label for="lyric-offset">整体对轴 <span>秒</span></label>
           <input id="lyric-offset" type="number" min="-3600" max="3600" step="0.01" value="0" aria-label="歌词整体前移或后移秒数">
@@ -146,13 +224,21 @@
 
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
-  <script src="lyric-parser.js"></script>
+  <script src="lyric-parser.js?v=20261031-timefix2"></script>
   <script src="video-frame.js"></script>
   <script src="export-timeline.js"></script>
   <script src="recording-export.js"></script>
-  <script src="vinyl-theme.js"></script>
-  <script src="hydrogen-theme.js"></script>
-  <script src="center-record.js"></script>
-  <script src="app.js"></script>
+  <script src="vinyl-theme.js?v=merge1"></script>
+  <script src="hydrogen-theme.js?v=merge1"></script>
+  <script src="center-record.js?v=pendant1"></script>
+  <script src="flow-text-cache.js?v=2"></script>
+  <script src="layout-presets.js?v=1"></script>
+  <script src="layout-editor.js?v=pendant1"></script>
+  <script src="background-timing.js?v=sync2"></script>
+  <script src="lyric-contrast.js?v=1"></script>
+  <script src="pendants.js?v=squash2"></script>
+  <script src="pendant-storage.js?v=1"></script>
+  <script src="pendant-manager.js?v=squash2"></script>
+  <script src="app.js?v=squash2"></script>
 </body>
 </html>

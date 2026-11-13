@@ -42,9 +42,13 @@
     for (const rawRow of String(raw || '').split(/\r?\n/)) {
       let row = rawRow.trim();
       if (!row) continue;
+      // Common lyric sites use [mm:ss:cc] for hundredths of a second.
+      row = row.replace(/\[(\d{1,2}):(\d{2}):(\d{2})\]/g, '[$1:$2.$3]');
       const times = [];
+      let hadStamp = false;
       let match;
       while ((match = row.match(stampPattern))) {
+        hadStamp = true;
         const seconds = secondsFromStamp(match[1]);
         if (seconds !== null) {
           const fractionLength = match[1].match(/[.:](\d{1,3})$/)?.[1].length || 0;
@@ -53,7 +57,7 @@
         row = row.slice(match[0].length).trimStart();
       }
       if (!times.length) {
-        if (!allowUntimed || row.startsWith('[')) continue;
+        if (hadStamp || !allowUntimed || row.startsWith('[')) continue;
         times.push({ seconds: nextUntimed, precision: 2 });
         nextUntimed += 5;
       }
@@ -84,7 +88,39 @@
     }
   }
 
-  const api = { parseLyricText, decodeLyricBytes };
+  // Match explicit timestamps exactly; never shift later lines after a missing translation.
+  function matchTranslations(lyrics, raw) {
+    const lines = String(raw || '').replace(/\r\n?/g, '\n').split('\n');
+    const timed = lines.some(line => /^\s*\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(line));
+    const updates = [], used = new Set();
+    let skipped = 0, unmatched = 0;
+    function assign(index, text) {
+      if (!text) return;
+      if (index < 0 || index >= lyrics.length) { unmatched++; return; }
+      used.add(index);
+      if (String(lyrics[index].translation || '').trim()) { skipped++; return; }
+      updates.push({index, text});
+    }
+    if (!timed) {
+      const plain = lines.filter(line => !/^\s*\[(?:by|ar|ti|al|offset):/i.test(line));
+      while (plain.length && !plain[plain.length-1].trim()) plain.pop();
+      plain.forEach((line, index) => assign(index, unwrap(line)));
+    } else {
+      for (const line of lines) {
+        if (!line.trim() || /^\s*\[(?:by|ar|ti|al|offset):/i.test(line)) continue;
+        const normalized = line.replace(/\[(\d{1,2}):(\d{2}):(\d{2})\]/g, '[$1:$2.$3]');
+        const parsed = parseLyricText(normalized, {allowUntimed:false});
+        for (const entry of parsed) {
+          const target = Math.round(secondsFromStamp(entry.time) * 1000);
+          const index = lyrics.findIndex((lyric, i) => !used.has(i) && secondsFromStamp(String(lyric.time || '')) !== null && Math.round(secondsFromStamp(String(lyric.time)) * 1000) === target);
+          assign(index, entry.text);
+        }
+      }
+    }
+    return {updates, skipped, unmatched, mode: timed ? 'time' : 'order'};
+  }
+
+  const api = { parseLyricText, decodeLyricBytes, matchTranslations };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.SongcutLyrics = api;
 })();

@@ -105,7 +105,7 @@
     ctx.fillRect(0, 0, width, height);
   }
 
-  function drawRecord(ctx, drawCenterArt, angle = 0) {
+  function drawRecord(ctx, drawCenterArt, angle = 0, includeArm = true) {
     const { cx, cy, radius } = LABEL;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,.48)";
@@ -138,7 +138,10 @@
     ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(cx, cy, radius + 1, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
+    if (includeArm) drawArm(ctx);
+  }
 
+  function drawArm(ctx) {
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,.55)";
     ctx.shadowBlur = 8;
@@ -158,7 +161,7 @@
 
   const api = { DEFAULT_GRADIENT, LABEL, normalizeGradientColors, gradientColorsFromPixels,
     normalizeSecondsPerTurn, rotationAngle,
-    sampleGradientFromVideo, drawBackground, drawRecord };
+    sampleGradientFromVideo, drawBackground, drawRecord, drawArm };
   root.SongcutVinylTheme = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
