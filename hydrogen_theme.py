@@ -131,11 +131,13 @@ def wrap_text(value, measure, width, max_lines=2):
     return rows
 
 
-def prepare_lyrics(lines, parse_time, font):
+def prepare_lyrics(lines, parse_time, font, fonts=None):
+    main_font = fonts.pil("lyric", "sans_bold", 28) if fonts else font("sans_bold", 28)
+    sub_font = fonts.pil("translation", "sans", 18) if fonts else font("sans", 18)
     rows, offset = [], 0
     for index, line in enumerate(lines):
-        main = wrap_text(line.get("text") or "（空白歌词）", font("sans_bold", 28).getlength, LYRICS["text_width"]/1.08)
-        translation = wrap_text(line.get("translation", ""), font("sans", 18).getlength, LYRICS["text_width"]/1.08, 1)[0]
+        main = wrap_text(line.get("text") or "（空白歌词）", main_font.getlength, LYRICS["text_width"]/1.08)
+        translation = wrap_text(line.get("translation", ""), sub_font.getlength, LYRICS["text_width"]/1.08, 1)[0]
         height = max(88, 24 + math.ceil((len(main) * 34 + (24 if translation else 0)) * 1.08))
         rows.append({"index": index, "time": parse_time(line.get("time", 0)), "main": main,
                      "translation": translation, "height": height, "offset": offset})

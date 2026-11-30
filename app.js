@@ -77,11 +77,16 @@
   ];
   const el = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
 
+  const studioFonts = window.SongcutStudioFonts;
+  let fontUi;
+  const pickFont = (role, css) => studioFonts.select(project, role, css);
+
   function blankProject() {
     return {
       version: 1,
       layouts: layout.normalizeLayouts(),
       pendants: {},
+      fonts: {},
       title: "",
       artist: "",
       album: "歌回切片 / SIDE A",
@@ -112,6 +117,7 @@
     const value = input && typeof input === "object" ? input : {};
     // Old saved projects without a theme were created with the paper theme.
     if (value.theme == null) base.theme = "paper";
+    base.fonts = studioFonts.normalize(value.fonts);
     base.layouts = layout.normalizeLayouts(value.layouts);
     base.pendants = window.SongcutPendants.normalizeCollections(value.pendants);
     for (const key of ["title", "artist", "album", "tags", "footer", "description", "coverData", "flowBackgroundName", "vinylMotionName"]) {
@@ -181,6 +187,7 @@
   }
 
   let project = await loadDraft();
+  const fontStorageError = await studioFonts.load().then(() => false, () => true);
   const flowBackgroundVideo = document.createElement("video");
   flowBackgroundVideo.muted = true; flowBackgroundVideo.loop = true; flowBackgroundVideo.playsInline = true; flowBackgroundVideo.id = "flow-background-preview-video"; flowBackgroundVideo.hidden = true; document.body.appendChild(flowBackgroundVideo);
   let flowBackgroundFile = null, flowBackgroundURL = "", flowBackgroundLoading = false, flowBackgroundToken = 0, flowBackgroundPriming = false;
@@ -268,6 +275,7 @@
   }
 
   function updateThemeControls() {
+    fontUi?.refresh();
     const rainy = project.theme === "rainy-night";
     const player = project.theme === "flow-player";
     document.getElementById("flow-background-controls").classList.toggle("hidden", !player);
@@ -501,14 +509,14 @@
         ctx.fillRect(830, y - 27, 5, 76);
       }
       ctx.fillStyle = isActive ? palette.activeTime : palette.idleTime;
-      ctx.font = timeFont(21);
+      ctx.font = pickFont("time", timeFont(21));
       ctx.fillText(formatTime(parseTime(line.time)), 850, y + 5);
       ctx.fillStyle = isActive ? palette.activeText : palette.idleText;
-      ctx.font = (isActive ? "700 " : "400 ") + "30px 'Microsoft YaHei',sans-serif";
+      ctx.font = pickFont("lyric", (isActive ? "700 " : "400 ") + "30px 'Microsoft YaHei',sans-serif");
       ctx.fillText(fitText(line.text || "（空白歌词）", 750), 1000, y + 3);
       if (line.translation) {
         ctx.fillStyle = isActive ? palette.activeTranslation : palette.idleTranslation;
-        ctx.font = "20px Georgia,'Microsoft YaHei',serif";
+        ctx.font = pickFont("translation", "20px Georgia,'Microsoft YaHei',serif");
         ctx.fillText(fitText(line.translation, 760), 1000, y + 32);
       }
       ctx.strokeStyle = palette.lyricLine;
@@ -878,8 +886,13 @@
     return (project.title || "歌切视频").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
   }
 
-  function saveJson() {
-    const json = JSON.stringify(project, null, 2);
+  async function saveJson() {
+    const snapshot = { ...project, fonts: { ...project.fonts } };
+    if (document.getElementById("font-embed").checked) {
+      try { snapshot.fontFiles = await studioFonts.pack(snapshot); }
+      catch (error) { return status("无法附带字体：" + error.message, true); }
+    }
+    const json = JSON.stringify(snapshot, null, 2);
     downloadBlob(new Blob([json], { type: "application/json" }), fileStem() + "-项目.json");
     status("项目 JSON 已保存。歌曲文件需要下次重新导入。");
   }
@@ -944,7 +957,7 @@
     if (videoIsSelected() && (!video.videoWidth || !video.videoHeight)) return status("视频画面尚未读取完成，请稍后再试。", true);
     if (project.visualSource === "cover" && project.coverData && !coverImage) return status("封面还在载入，请稍后再试。", true);
 
-    const state = { mode: "record", cancelled: false, jobId: "", controller: new AbortController(), uploadQueue: Promise.resolve() };
+    const state = { mode: "record", cancelled: false, jobId: "", controller: new AbortController(), uploadQueue: Promise.resolve(), recordedChunks: 0, recordedBytes: 0 };
     state.cancelPromise = new Promise(resolve => { state.resolveCancel = resolve; });
     exportState = state;
     state.unlockControls = lockExportControls();
@@ -1008,10 +1021,14 @@
           if (!event.data || !event.data.size || state.cancelled) return;
           state.uploadQueue = state.uploadQueue.then(async () => {
             const jobId = await state.jobReady;
-            return exportApi("/api/recordings/" + jobId + "/chunk", {
+            if (state.uploadError) return;
+            const reply = await exportApi("/api/recordings/" + jobId + "/chunk", {
               method: "POST", headers: { "Content-Type": "application/octet-stream" },
               body: event.data, signal: state.controller.signal
             });
+            if (reply.received !== event.data.size) throw new Error("录制片段未完整接收。");
+            state.recordedChunks++;
+            state.recordedBytes += reply.received;
           }).catch(error => {
             state.uploadError = error;
             window.SongcutRecordingExport.failRecording(state, mediaEl, recorder, error);
@@ -1060,8 +1077,14 @@
       await stopRecording;
       await state.uploadQueue;
       if (state.uploadError) throw state.uploadError;
+      if (state.recordingError) throw state.recordingError;
       if (state.cancelled) throw new Error("录制已停止");
-      await exportApi("/api/recordings/" + state.jobId + "/finish", { method: "POST", signal: state.controller.signal });
+      if (!state.recordedChunks) throw new Error("浏览器未录到有效数据。");
+      await exportApi("/api/recordings/" + state.jobId + "/finish", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chunks: state.recordedChunks, bytes: state.recordedBytes }),
+        signal: state.controller.signal
+      });
       while (!state.cancelled) {
         const result = await exportApi("/api/recordings/" + state.jobId + "/status", { signal: state.controller.signal });
         if (result.state === "done") break;
@@ -1133,6 +1156,11 @@
     try {
       const availability = await exportApi("/api/status", { signal: state.controller.signal });
       if (!availability.available) throw new Error("本机找不到 FFmpeg，无法合成 MP4。请从启动脚本打开制作台。");
+      const fontIds = studioFonts.usedIds(project, project.theme);
+      if (fontIds.length && availability.fontExportEngine !== 1) {
+        throw new Error("请保存项目，关闭并重新启动多字体开发版后再导出。");
+      }
+      if (fontIds.some(id => !studioFonts.get(id))) throw new Error("请重新导入缺失的字体，或在成片字体中恢复主题默认。");
       const activePendants=(project.pendants?.[project.theme] || []).filter(item=>item.visible !== false);
       if(activePendants.length && availability.pendantEngine !== 1) throw new Error("请保存项目并重启制作台后再导出挂件。");
       if(activePendants.some(item=>item.squash === true) && availability.pendantMotionEngine !== 2) throw new Error("请保存项目并重启制作台后再导出挂件动效。");
@@ -1152,12 +1180,19 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           duration, ...(times ? { times } : {}), useVideo: cutVideoHole, placement, filename: fileStem(),
-          project: { ...project, coverData: cutVideoHole ? "" : project.coverData,
+          project: { ...project, fonts: Object.fromEntries(studioFonts.rolesFor(project.theme)
+            .filter(role => project.fonts[role]).map(role => [role, project.fonts[role]])), coverData: cutVideoHole ? "" : project.coverData,
             pendants: {[project.theme]: activePendants.map(({data,...item})=>({...item,mime:data.slice(5,data.indexOf(';'))}))} }
         }),
         signal: state.controller.signal
       });
       state.jobId = created.id;
+      for (const id of fontIds) {
+        status("正在送入成片字体……");
+        await exportApi(apiPrefix + "/" + state.jobId + "/fonts/" + id, {
+          method: "POST", body: studioFonts.get(id).blob, signal: state.controller.signal
+        });
+      }
       for(let i=0;i<activePendants.length;i++) {
         status(`正在送入挂件 ${i+1} / ${activePendants.length}……`);
         const blob=await (await fetch(activePendants[i].data)).blob();
@@ -1291,7 +1326,7 @@
         ctx.arc(x + size * .5, y + size * .55, size * (.16 + i * .14), 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.font = "700 32px Georgia, serif";
+      ctx.font = pickFont("coverLabel", "700 32px Georgia, serif");
       ctx.fillStyle = palette.coverText;
       ctx.textAlign = "center";
       ctx.fillText("COVER ART", x + size / 2, y + size / 2);
@@ -1489,14 +1524,14 @@
     layout.drawGroup(ctx, project, "info", () => {
     ctx.textAlign = "left";
     ctx.fillStyle = infoContrast ? infoContrast.color([255,255,255],[21,28,36],.95) : "rgba(255,255,255,.82)";
-    ctx.font = "600 22px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("title", "600 22px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.title || "未命名歌曲", 560), 96, 730);
     ctx.fillStyle = infoContrast ? infoContrast.color([255,255,255],[21,28,36],.85) : "rgba(255,255,255,.66)";
-    ctx.font = "18px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("artist", "18px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.artist || "未填写主播", 360), 96, 762);
     ctx.textAlign = "right";
     ctx.fillStyle = infoContrast ? infoContrast.color([255,255,255],[21,28,36],.95) : "rgba(255,255,255,.80)";
-    ctx.font = "700 17px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("album", "700 17px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.album || "歌回切片 / SIDE A", 260), 654, 762);
     ctx.textAlign = "left";
     });
@@ -1516,7 +1551,7 @@
     ctx.clip();
     if (!lines.length) {
       ctx.fillStyle = contrast ? contrast.active : palette.empty;
-      ctx.font = "34px 'Microsoft YaHei',sans-serif";
+      ctx.font = pickFont("lyric", "34px 'Microsoft YaHei',sans-serif");
       ctx.fillText("导入歌词后，会在这里逐句浮现", 810, 520);
     } else {
       for (let offset = -3; offset <= 3; offset++) {
@@ -1531,13 +1566,13 @@
         ctx.globalAlpha = active ? activeProgress : alpha;
         ctx.filter = "none";
         ctx.fillStyle = contrast ? (active ? contrast.active : contrast.idle) : (active ? palette.activeText : palette.idleText);
-        ctx.font = `${active ? "700 " : "600 "}${active ? 39 : 33}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`;
+        ctx.font = pickFont("lyric", `${active ? "700 " : "600 "}${active ? 39 : 33}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`);
         const lyricText = fitText(line.text || "（空白歌词）", 950);
         if (active) ctx.fillText(lyricText, 810, y);
         else flowTextCache.draw(ctx, lyricText, 810, y, blur);
         if (line.translation) {
           ctx.fillStyle = contrast ? (active ? contrast.activeTranslation : contrast.idleTranslation) : (active ? palette.activeTranslation : palette.idleTranslation);
-          ctx.font = `${active ? 21 : 18}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`;
+          ctx.font = pickFont("translation", `${active ? 21 : 18}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`);
           const translationText = fitText(line.translation, 950);
           if (active) ctx.fillText(translationText, 812, y + 38);
           else flowTextCache.draw(ctx, translationText, 812, y + 38, blur);
@@ -1550,7 +1585,7 @@
     });
     layout.drawGroup(ctx, project, "progress", () => {
     ctx.fillStyle = progressContrast ? progressContrast.color([255,248,245],[21,28,36],.95) : palette.muted;
-    ctx.font = timeFont(18);
+    ctx.font = pickFont("time", timeFont(18));
 
     ctx.fillText(formatTime(currentTime), 96, 810);
     ctx.textAlign = "right";
@@ -1594,7 +1629,7 @@
     });
     layout.drawGroup(ctx, project, "footer", () => {
     ctx.fillStyle = footerContrast ? footerContrast.color([255,255,255],[21,28,36],.9) : "rgba(255,255,255,.76)";
-    ctx.font = "600 14px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("footer", "600 14px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.footer || "", 520), 96, 1030);
     });
   }
@@ -1642,13 +1677,13 @@
     layout.drawGroup(ctx, project, "info", () => {
     ctx.textAlign = "left";
     ctx.fillStyle = infoContrast ? infoContrast.active : "rgba(255,250,244,.94)";
-    ctx.font = "700 48px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("title", "700 48px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.title || "未命名歌曲", 670), 1055, 170);
     ctx.fillStyle = infoContrast ? infoContrast.activeTranslation : "rgba(221,233,250,.77)";
-    ctx.font = "25px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("artist", "25px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.artist || "未填写主播", 665), 1058, 220);
     ctx.fillStyle = infoContrast ? infoContrast.activeTranslation : "rgba(217,231,249,.57)";
-    ctx.font = "20px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("album", "20px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.album || "歌回切片", 670), 1058, 258);
 
     });
@@ -1664,7 +1699,7 @@
     ctx.clip();
     if (!lines.length) {
       ctx.fillStyle = lyricContrast ? lyricContrast.active : "rgba(236,243,255,.74)";
-      ctx.font = "30px 'Microsoft YaHei',sans-serif";
+      ctx.font = pickFont("lyric", "30px 'Microsoft YaHei',sans-serif");
       ctx.fillText("导入歌词后，会在这里逐句浮现", 1058, 557);
     } else {
       for (let offset = -3; offset <= 3; offset++) {
@@ -1678,11 +1713,11 @@
           ? Math.max(0, Math.min(1, center - selected + 1)) : 1;
         ctx.globalAlpha = edge * (active ? entering : Math.max(.16, .52 - Math.abs(index - center) * .1));
         ctx.fillStyle = lyricContrast ? (active ? lyricContrast.active : lyricContrast.idle) : (active ? "#fffaf4" : "#d1dded");
-        ctx.font = (active ? "700 36px " : "500 29px ") + "'Microsoft YaHei',sans-serif";
+        ctx.font = pickFont("lyric", (active ? "700 36px " : "500 29px ") + "'Microsoft YaHei',sans-serif");
         ctx.fillText(fitText(line.text || "（空白歌词）", 650), 1058, y);
         if (line.translation) {
           ctx.fillStyle = lyricContrast ? (active ? lyricContrast.activeTranslation : lyricContrast.idleTranslation) : (active ? "#f0e3cf" : "#b9cbe1");
-          ctx.font = "20px 'Microsoft YaHei',sans-serif";
+          ctx.font = pickFont("translation", "20px 'Microsoft YaHei',sans-serif");
           ctx.fillText(fitText(line.translation, 650), 1060, y + 30);
         }
       }
@@ -1700,7 +1735,7 @@
     ctx.fillRect(110, 946, 1700 * progress, 3);
     ctx.beginPath(); ctx.arc(110 + 1700 * progress, 947, 7, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = progressContrast ? progressContrast.active : "rgba(238,246,255,.83)";
-    ctx.font = timeFont(20);
+    ctx.font = pickFont("time", timeFont(20));
     ctx.textAlign = "left"; ctx.fillText(formatTime(currentTime), 110, 922);
     ctx.textAlign = "right"; ctx.fillText(formatTime(total), 1810, 922);
 
@@ -1726,7 +1761,7 @@
     layout.drawGroup(ctx, project, "footer", () => {
     ctx.textAlign = "left";
     ctx.fillStyle = footerContrast ? footerContrast.active : "rgba(238,246,255,.58)";
-    ctx.font = "18px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("footer", "18px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.footer || "", 500), 110, 1022);
     });
   }
@@ -1797,7 +1832,7 @@
     ctx.beginPath(); ctx.moveTo(790, 48); ctx.lineTo(790, H - 48); ctx.stroke();
     ctx.textAlign = "left";
     ctx.fillStyle = palette.heading;
-    ctx.font = "700 27px 'Microsoft YaHei', sans-serif";
+    ctx.font = pickFont("decoration", "700 27px 'Microsoft YaHei', sans-serif");
     ctx.fillText("NOW PLAYING", 92, 112);
     ctx.textAlign = "right";
     ctx.fillText("TRACK 01", 735, 112);
@@ -1805,22 +1840,22 @@
     drawCover(coverFrame.x, coverFrame.y, coverFrame.size);
 
     ctx.fillStyle = palette.album;
-    ctx.font = "700 23px 'Microsoft YaHei', sans-serif";
+    ctx.font = pickFont("album", "700 23px 'Microsoft YaHei', sans-serif");
     ctx.fillText(fitText(project.album || "歌回切片", 643), 92, 836);
     ctx.fillStyle = palette.title;
-    ctx.font = "700 64px 'Noto Serif CJK SC','Songti SC',Georgia,serif";
+    ctx.font = pickFont("title", "700 64px 'Noto Serif CJK SC','Songti SC',Georgia,serif");
     ctx.fillText(fitText(project.title || "未命名歌曲", 643), 92, 910);
     ctx.fillStyle = palette.artist;
-    ctx.font = "32px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("artist", "32px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.artist || "未填写主播", 643), 92, 958);
     ctx.fillStyle = palette.tags;
-    ctx.font = "22px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("tags", "22px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.tags || "", 643), 92, 994);
     ctx.fillStyle = palette.transport;
     ctx.font = "700 24px Georgia,serif";
     ctx.fillText("◁  " + (mediaEl && !mediaEl.paused ? "Ⅱ" : "▶") + "  ▷", 92, 1031);
     ctx.fillStyle = palette.muted;
-    ctx.font = timeFont(22);
+    ctx.font = pickFont("time", timeFont(22));
     const total = mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration;
     ctx.fillText(formatTime(currentTime) + " / " + formatTime(total), 284, 1031);
     ctx.fillStyle = palette.progressBase;
@@ -1829,15 +1864,15 @@
     ctx.fillRect(92, 1044, 643 * Math.min(1, currentTime / Math.max(total, 1)), 4);
 
     ctx.fillStyle = palette.eyebrow;
-    ctx.font = "700 21px Georgia,serif";
+    ctx.font = pickFont("decoration", "700 21px Georgia,serif");
     ctx.fillText(project.lyricDisplay === "scroll" ? "LYRIC SCROLL" : "LYRIC CHRONOLOGY", 842, 105);
     ctx.fillStyle = palette.secondary;
-    ctx.font = "700 52px 'Noto Serif CJK SC','Songti SC',Georgia,serif";
+    ctx.font = pickFont("decoration", "700 52px 'Noto Serif CJK SC','Songti SC',Georgia,serif");
     ctx.fillText(project.lyricDisplay === "scroll" ? "歌词滚动" : "歌词时间线", 842, 170);
     const lines = sortedLyrics();
     ctx.textAlign = "right";
     ctx.fillStyle = palette.muted;
-    ctx.font = "700 25px Georgia,serif";
+    ctx.font = pickFont("decoration", "700 25px Georgia,serif");
     ctx.fillText(lines.length + " LINES", 1810, 169);
     ctx.textAlign = "left";
     ctx.strokeStyle = palette.line;
@@ -1845,7 +1880,7 @@
 
     if (!lines.length) {
       ctx.fillStyle = palette.empty;
-      ctx.font = "30px 'Microsoft YaHei',sans-serif";
+      ctx.font = pickFont("lyric", "30px 'Microsoft YaHei',sans-serif");
       ctx.fillText("歌词会按照时间出现在这里", 842, 284);
     } else if (project.lyricDisplay === "scroll") {
       drawScrollingLyrics(lines);
@@ -1863,14 +1898,14 @@
           ctx.fillRect(830, y - 27, 5, 76);
         }
         ctx.fillStyle = isActive ? palette.activeTime : palette.idleTime;
-        ctx.font = timeFont(21);
+        ctx.font = pickFont("time", timeFont(21));
         ctx.fillText(formatTime(parseTime(line.time)), 850, y + 5);
         ctx.fillStyle = isActive ? palette.activeText : palette.idleText;
-        ctx.font = (isActive ? "700 " : "400 ") + "30px 'Microsoft YaHei',sans-serif";
+        ctx.font = pickFont("lyric", (isActive ? "700 " : "400 ") + "30px 'Microsoft YaHei',sans-serif");
         ctx.fillText(fitText(line.text || "（空白歌词）", 750), 1000, y + 3);
         if (line.translation) {
           ctx.fillStyle = isActive ? palette.activeTranslation : palette.idleTranslation;
-          ctx.font = "20px Georgia,'Microsoft YaHei',serif";
+          ctx.font = pickFont("translation", "20px Georgia,'Microsoft YaHei',serif");
           ctx.fillText(fitText(line.translation, 760), 1000, y + 32);
         }
         ctx.strokeStyle = palette.lyricLine;
@@ -1880,10 +1915,10 @@
     ctx.strokeStyle = palette.line;
     ctx.beginPath(); ctx.moveTo(842, 1000); ctx.lineTo(1810, 1000); ctx.stroke();
     ctx.fillStyle = palette.muted;
-    ctx.font = "700 23px 'Microsoft YaHei',sans-serif";
+    ctx.font = pickFont("description", "700 23px 'Microsoft YaHei',sans-serif");
     ctx.fillText(fitText(project.description || project.album || "", 630), 842, 1038);
     ctx.textAlign = "right";
-    ctx.font = "700 20px Georgia,serif";
+    ctx.font = pickFont("footer", "700 20px Georgia,serif");
     ctx.fillText(fitText(project.footer || "", 320), 1810, 1038);
     ctx.textAlign = "left";
   }
@@ -2274,10 +2309,14 @@
       const file = el["project-import"].files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
+          const input = JSON.parse(String(reader.result));
+          const next = normalizeProject(input);
+          await studioFonts.unpack(input?.fontFiles, next);
+          if (exportState) return;
           clearFlowBackground(); clearVinylMotion();
-          project = normalizeProject(JSON.parse(String(reader.result)));
+          project = next;
           pendantUi?.clearCache(); pendantUi?.refresh();
           flowBackgroundStatus(); vinylMotionStatus();
           loadCoverData(project.coverData);
@@ -2289,7 +2328,9 @@
           renderLyricEditor();
           drawPreview();
           saveDraft();
-          status("项目已导入。请重新选择歌曲文件。");
+          const missing = studioFonts.usedIds(project).some(id => !studioFonts.get(id));
+          status(missing ? "项目已导入。部分字体缺失，请重新导入字体和歌曲文件。" :
+            "项目已导入。请重新选择歌曲文件。", missing);
         } catch (_) {
           status("JSON 文件格式不正确。", true);
         }
@@ -2385,6 +2426,12 @@
   vinylMotionVideo.addEventListener("seeked",drawPreview);
   vinylMotionStatus();
   flowBackgroundStatus();
+  fontUi = studioFonts.attach({
+    getProject: () => project,
+    onChange: () => { saveDraft(); drawPreview(); },
+    onStatus: status
+  });
+  if (fontStorageError) status("本机字体库读取失败。", true);
   bindMetadata();
   bindMedia();
   bindVideoFraming();

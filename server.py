@@ -26,6 +26,7 @@ from renderer import FrameRenderer, parse_time, vinyl_seconds_per_turn
 from direct_video import direct_video_command, write_ass
 from layout_render import has_custom_layout
 from layout_fast_export import render_fast_job
+from studio_fonts import FONT_LIMIT, StudioFonts, assignments, save_face
 from pendant_export import active_pendants
 
 JOBS: dict[str, dict] = {}
@@ -203,6 +204,9 @@ def clean_job_files(job: dict, keep_output: bool = False) -> None:
     path = job["path"]
     if keep_output:
         shutil.rmtree(path / "frames", ignore_errors=True)
+        for face in (path / "fonts").glob("*"):
+            face.unlink(missing_ok=True)
+        job.pop("fonts", None)
         for name in ("source.media", "background.media", "manifest.ffconcat", "recording.webm", "static.png", "vinyl_art.png", "lyrics.ass", "layout-encode.log", "layout-decode.log"):
             (path / name).unlink(missing_ok=True)
         for temporary in path.glob("layout-*"):
@@ -244,7 +248,9 @@ def attach_process(job: dict, process: subprocess.Popen) -> None:
 
 
 def render_job(job: dict, ffmpeg: str) -> None:
-    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']):
+    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']) or (
+        job.get("uploaded_fonts") and job["project"].get("theme") in ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
+    ):
         return render_fast_job(job, ffmpeg, 30, attach_process, clean_job_files)
     output_tail: list[str] = []
     try:
@@ -252,7 +258,7 @@ def render_job(job: dict, ffmpeg: str) -> None:
             return
         external_vinyl_art = job["project"].get("theme") in ("vinyl-player","center-record") and not job["use_video"]
         renderer = FrameRenderer(job["project"], job["duration"], job["use_video"],
-                                 external_vinyl_art=external_vinyl_art)
+                                 external_vinyl_art=external_vinyl_art, fonts=job.get("fonts"))
         if external_vinyl_art:
             renderer._vinyl_art.save(job["path"] / "vinyl_art.png")
         for index, time in enumerate(job["times"]):
@@ -365,18 +371,20 @@ def convert_recording_job(job: dict, ffmpeg: str) -> None:
 
 
 def render_direct_video_job(job: dict, ffmpeg: str) -> None:
-    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']):
+    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']) or (
+        job.get("uploaded_fonts") and job["project"].get("theme") in ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
+    ):
         return render_fast_job(job, ffmpeg, 60, attach_process, clean_job_files)
     output_tail: list[str] = []
     try:
         if job["state"] == "cancelled":
             return
-        FrameRenderer(job["project"], job["duration"], True).base.save(
+        FrameRenderer(job["project"], job["duration"], True, fonts=job.get("fonts")).base.save(
             job["path"] / "static.png", compress_level=1,
         )
         if job["state"] == "cancelled":
             return
-        write_ass(job["project"], job["duration"], job["path"] / "lyrics.ass")
+        write_ass(job["project"], job["duration"], job["path"] / "lyrics.ass", fonts=job.get("fonts"))
         if job["state"] == "cancelled":
             return
         with job["lock"]:
@@ -464,7 +472,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == ["api", "status"]:
-            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2})
+            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1})
         if len(parts) == 4 and parts[:2] in (["api", "jobs"], ["api", "recordings"], ["api", "direct-video"]):
             try:
                 job = self._job(parts)
@@ -534,6 +542,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._create_direct_video()
             if len(parts) >= 4 and parts[:2] == ["api", "jobs"]:
                 job = self._job(parts)
+                if parts[3] == "fonts" and len(parts) == 5:
+                    return self._upload_font(job, parts[4])
                 if parts[3] == "pendants" and len(parts) == 5:
                     return self._upload_pendant(job, parts[4])
                 if parts[3] == "background" and len(parts) == 4:
@@ -558,6 +568,8 @@ class Handler(SimpleHTTPRequestHandler):
                 job = self._job(parts)
                 if job.get("mode") != "direct-video":
                     raise ValueError("任务类型不匹配")
+                if parts[3] == "fonts" and len(parts) == 5:
+                    return self._upload_font(job, parts[4])
                 if parts[3] == "pendants" and len(parts) == 5:
                     return self._upload_pendant(job, parts[4])
                 if len(parts) != 4: raise ValueError("请求地址无效")
@@ -593,7 +605,8 @@ class Handler(SimpleHTTPRequestHandler):
         project = value.get("project")
         if not isinstance(project, dict) or not isinstance(project.get("lyrics", []), list):
             raise ValueError("项目信息无效")
-        if (has_custom_layout(project) or active_pendants(project)) and not ffmpeg_supports_ass(ffmpeg):
+        project["fonts"] = assignments(project.get("fonts"))
+        if (has_custom_layout(project) or active_pendants(project) or project["fonts"]) and not ffmpeg_supports_ass(ffmpeg):
             raise ValueError("当前 FFmpeg 缺少 ASS 歌词叠加功能，请更换支持 libass 的 FFmpeg")
         placement = value.get("placement")
         if use_video and (not isinstance(placement, dict) or any(
@@ -629,6 +642,7 @@ class Handler(SimpleHTTPRequestHandler):
         job = {
             "id": job_id, "path": path, "duration": duration, "filename": filename,
             "state": "recording", "progress": 0, "process": None,
+            "recorded_chunks": 0, "recorded_bytes": 0,
             "lock": threading.Lock(), "thread": None, "uploading": False,
             "created_at": clock.monotonic(), "terminal_at": None,
         }
@@ -651,6 +665,7 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("视频直合需要导入视频，并选择视频作为画面来源")
         if not isinstance(project.get("lyrics", []), list):
             raise ValueError("项目信息无效")
+        project["fonts"] = assignments(project.get("fonts"))
         for line in project.get("lyrics", []):
             if not isinstance(line, dict) or not re.fullmatch(r"\d+(?::\d{1,2}){0,2}(?:\.\d{1,3})?", str(line.get("time", ""))):
                 raise ValueError("歌词时间格式无效，请检查时间戳")
@@ -681,39 +696,64 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(200, {"id": job_id})
 
     def _append_recording_chunk(self, job: dict) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 1 <= length <= 64_000_000:
+            raise ValueError("录制片段大小无效")
         with job["lock"]:
             if job["state"] != "recording" or job["uploading"]:
                 raise ValueError("录制任务已结束或片段仍在写入")
+            offset = job["recorded_bytes"]
             job["uploading"] = True
+        written = False
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length < 1 or length > 64_000_000:
-                raise ValueError("录制片段大小无效")
             remaining = length
-            with (job["path"] / "recording.webm").open("ab") as stream:
-                while remaining:
-                    chunk = self.rfile.read(min(1024 * 1024, remaining))
-                    if not chunk:
-                        raise ValueError("录制片段上传中断")
-                    stream.write(chunk)
-                    remaining -= len(chunk)
-            with job["lock"]:
-                cancelled = job["state"] == "cancelled"
-            if cancelled:
-                raise ValueError("录制已停止")
-            self._send_json(200, {"received": length})
+            with (job["path"] / "recording.webm").open("r+b") as stream:
+                if stream.seek(0, os.SEEK_END) != offset:
+                    raise ValueError("录制文件大小与已接收字节数不匹配")
+                try:
+                    while remaining:
+                        chunk = self.rfile.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            raise ValueError("录制片段上传中断")
+                        stream.write(chunk)
+                        remaining -= len(chunk)
+                    stream.flush()
+                except (OSError, ValueError):
+                    stream.truncate(offset)
+                    raise
+            written = True
         finally:
             with job["lock"]:
-                job["uploading"] = False
                 cancelled = job["state"] == "cancelled"
+                if written and not cancelled:
+                    job["recorded_chunks"] += 1
+                    job["recorded_bytes"] += length
+                job["uploading"] = False
             if cancelled:
                 clean_job_files(job)
+        if cancelled:
+            raise ValueError("录制已停止")
+        self._send_json(200, {"received": length})
 
     def _finish_recording(self, job: dict) -> None:
+        expected = self._read_json() if int(self.headers.get("Content-Length", "0")) else None
         with job["lock"]:
+            if job["state"] != "recording":
+                raise ValueError("录制任务已结束")
+            if job["uploading"]:
+                raise ValueError("最后一个录制片段仍在写入")
+            recorded_bytes = job["recorded_bytes"]
+            if not job["recorded_chunks"] or not recorded_bytes:
+                raise ValueError("浏览器未录到有效数据")
+            if expected is not None and (
+                type(expected.get("chunks")) is not int
+                or type(expected.get("bytes")) is not int
+                or (expected["chunks"], expected["bytes"]) != (job["recorded_chunks"], recorded_bytes)
+            ):
+                raise ValueError("录制片段数量或字节数不匹配")
             recording = job["path"] / "recording.webm"
-            if job["state"] != "recording" or job["uploading"] or not recording.is_file() or recording.stat().st_size == 0:
-                raise ValueError("录制文件尚未完整写入")
+            if not recording.is_file() or recording.stat().st_size != recorded_bytes:
+                raise ValueError("录制文件大小与已接收字节数不匹配")
             job["state"] = "converting"
             job["thread"] = threading.Thread(target=convert_recording_job, args=(job, find_ffmpeg()), daemon=True)
             job["thread"].start()
@@ -763,6 +803,47 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
 
+    def _upload_font(self, job: dict, identifier: str) -> None:
+        if identifier not in job["project"].get("fonts", {}).values():
+            raise ValueError("字体不在合成任务中")
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 1 <= length <= FONT_LIMIT:
+            raise ValueError("字体文件大小无效")
+        with job["lock"]:
+            if job["state"] != "preparing" or job["uploading"]:
+                raise ValueError("合成任务已开始或正在上传")
+            job["uploading"] = True
+        try:
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise ValueError("字体上传中断")
+            face = save_face(job["path"] / "fonts", identifier, data)
+            with job["lock"]:
+                if job["state"] != "preparing":
+                    raise ValueError("合成已停止")
+                job.setdefault("uploaded_fonts", {})[identifier] = face
+        finally:
+            with job["lock"]:
+                job["uploading"] = False
+                cancelled = job["state"] == "cancelled"
+            if cancelled:
+                clean_job_files(job)
+        if cancelled:
+            raise ValueError("合成已停止")
+        self._send_json(200, {"received": length})
+
+    @staticmethod
+    def _finish_fonts(job):
+        selected = job["project"].get("fonts", {})
+        uploaded = job.get("uploaded_fonts", {})
+        if not set(selected.values()).issubset(uploaded):
+            raise ValueError("请先上传项目所用字体")
+        if selected:
+            names = [face[1] for face in uploaded.values()]
+            if len({name.lower() for name in names}) != len(names):
+                raise ValueError("项目包含内部名称相同的字体，请只保留其中一款")
+            job["fonts"] = StudioFonts(selected, uploaded)
+
     def _upload_pendant(self, job: dict, number: str) -> None:
         items = active_pendants(job['project'])
         if not number.isdigit() or not 0 <= int(number) < len(items): raise ValueError('挂件编号无效')
@@ -786,11 +867,13 @@ class Handler(SimpleHTTPRequestHandler):
             with job['lock']:
                 if job['state']=='cancelled': raise ValueError('合成已停止')
                 job.setdefault('pendant_sources',{})[item['id']]=target
-            self._send_json(200,{'received':length})
         finally:
             with job['lock']:
                 job['uploading']=False;cancelled=job['state']=='cancelled'
             if cancelled: clean_job_files(job)
+        if cancelled:
+            raise ValueError("合成已停止")
+        self._send_json(200,{'received':length})
 
     def _upload_background(self, job: dict) -> None:
         if job["project"].get("theme") not in ("flow-player", "vinyl-player"):
@@ -818,12 +901,14 @@ class Handler(SimpleHTTPRequestHandler):
             with job["lock"]:
                 if job["state"] == "cancelled": raise ValueError("合成已停止")
                 job["background"] = target
-            self._send_json(200, {"received": length})
         finally:
             with job["lock"]:
                 job["uploading"] = False
                 cancelled = job["state"] == "cancelled"
             if cancelled: clean_job_files(job)
+        if cancelled:
+            raise ValueError("合成已停止")
+        self._send_json(200, {"received": length})
 
     def _upload_media(self, job: dict) -> None:
         with job["lock"]:
@@ -849,18 +934,21 @@ class Handler(SimpleHTTPRequestHandler):
                     job["source"] = source
             if cancelled:
                 raise ValueError("合成已停止")
-            self._send_json(200, {"received": length})
         finally:
             with job["lock"]:
                 job["uploading"] = False
                 cancelled = job["state"] == "cancelled"
             if cancelled:
                 clean_job_files(job)
+        if cancelled:
+            raise ValueError("合成已停止")
+        self._send_json(200, {"received": length})
 
     def _finish(self, job: dict) -> None:
         with job["lock"]:
-            if job["state"] != "preparing" or "source" not in job:
+            if job["state"] != "preparing" or "source" not in job or job["uploading"]:
                 raise ValueError("请先上传素材")
+            self._finish_fonts(job)
             job["state"] = "drawing"
             job["thread"] = threading.Thread(target=render_job, args=(job, find_ffmpeg()), daemon=True)
             job["thread"].start()
@@ -870,6 +958,7 @@ class Handler(SimpleHTTPRequestHandler):
         with job["lock"]:
             if job["state"] != "preparing" or "source" not in job or job["uploading"]:
                 raise ValueError("请先完整上传视频素材")
+            self._finish_fonts(job)
             job["state"] = "validating"
         try:
             probe_video_source(job["source"], find_ffmpeg())
@@ -938,7 +1027,7 @@ if __name__ == "__main__":
             setattr(sys, stream_name, open(os.devnull, "w", encoding="utf-8"))
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8771)
     args = parser.parse_args()
     server = SingleInstanceServer(("127.0.0.1", args.port), Handler)
     threading.Thread(target=reap_stale_jobs, daemon=True).start()

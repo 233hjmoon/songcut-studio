@@ -74,8 +74,9 @@ def transformed_art(source, transform):
     return source.crop((left,top,left+side,top+side)).convert('RGBA').resize((643,643),Image.Resampling.LANCZOS)
 
 class LayoutRenderer(FrameRenderer):
-    def __init__(self, project, duration, use_video):
+    def __init__(self, project, duration, use_video, fonts=None):
         self.project=project
+        self.custom_fonts=fonts
         self.duration=duration
         self.use_video=use_video
         self.external_vinyl_art=False
@@ -83,7 +84,7 @@ class LayoutRenderer(FrameRenderer):
         self.layout=normalize_layout(project)
         self.lyrics=sorted(project.get('lyrics',[]),key=lambda line:parse_time(line.get('time',0)))
         self.colors=THEME_PALETTES[self.theme]
-        self.artwork=cover_image(project.get('coverData',''),project.get('coverTransform')) or placeholder_art(self.theme)
+        self.artwork=cover_image(project.get('coverData',''),project.get('coverTransform')) or self._placeholder(self.theme)
         self._hydrogen_rows=hydrogen_theme.prepare_lyrics(self.lyrics,parse_time,font)
         self.background=self._make_background()
         prefix={'flow-player':'flow','vinyl-player':'vinyl','hydrogen-player':'hydrogen','center-record':'center'}[self.theme]
@@ -132,8 +133,8 @@ class LayoutRenderer(FrameRenderer):
 
     def _paint_center_info(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT));draw=ImageDraw.Draw(image)
-        for value,y,size,color in [(self.project.get('title') or '未命名歌曲',715,44,'#f4f1ef'),(self.project.get('artist') or '未填写主播',778,25,'#b8abb0')]:
-            chosen=font('sans',size);text=hydrogen_theme.wrap_text(value,chosen.getlength,1000,1)[0]
+        for role,value,y,size,color in [('title',self.project.get('title') or '未命名歌曲',715,44,'#f4f1ef'),('artist',self.project.get('artist') or '未填写主播',778,25,'#b8abb0')]:
+            chosen=self.text_font(role,'sans',size);text=hydrogen_theme.wrap_text(value,chosen.getlength,1000,1)[0]
             draw.text((960,y),text,font=chosen,fill=color,anchor='mt')
         return image
 
@@ -228,9 +229,9 @@ class LayoutRenderer(FrameRenderer):
     def _paint_flow_info(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
         draw=ImageDraw.Draw(image)
-        label(draw, (96, 730), self.project.get("title") or "未命名歌曲", font("sans_bold", 22), self.colors["title"], 560)
-        label(draw, (96, 762), self.project.get("artist") or "未填写主播", font("sans", 18), self.colors["artist"], 370)
-        label(draw, (654, 762), self.project.get("album") or "歌回切片 / SIDE A", font("sans_bold", 17), self.colors["album"], 270, anchor="rs")
+        label(draw, (96, 730), self.project.get("title") or "未命名歌曲", self.text_font("title", "sans_bold", 22), self.colors["title"], 560)
+        label(draw, (96, 762), self.project.get("artist") or "未填写主播", self.text_font("artist", "sans", 18), self.colors["artist"], 370)
+        label(draw, (654, 762), self.project.get("album") or "歌回切片 / SIDE A", self.text_font("album", "sans_bold", 17), self.colors["album"], 270, anchor="rs")
         return image
 
     def _paint_flow_controls(self, seconds=0):
@@ -247,7 +248,7 @@ class LayoutRenderer(FrameRenderer):
     def _paint_flow_footer(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
         draw=ImageDraw.Draw(image)
-        label(draw, (96, 1030), self.project.get("footer") or "", font("sans_bold", 14), (255, 255, 255, 210), 520)
+        label(draw, (96, 1030), self.project.get("footer") or "", self.text_font("footer", "sans_bold", 14), (255, 255, 255, 210), 520)
         return image
 
     def _paint_flow_progress(self, seconds=0):
@@ -257,8 +258,8 @@ class LayoutRenderer(FrameRenderer):
         draw.rectangle((96,950,654,954),fill=(255,255,255,120))
         progress = max(0, min(1, seconds / max(self.duration, 1)))
         draw.rectangle((96, 820, 96 + round(558 * progress), 823), fill=(255, 255, 255, 245))
-        label(draw, (96, 810), format_time(seconds), font("time", 18), self.colors["muted"])
-        label(draw, (654, 810), "−" + format_time(max(0, self.duration - seconds)), font("time", 18), self.colors["muted"], anchor="rs")
+        label(draw, (96, 810), format_time(seconds), self.text_font("time", "time", 18), self.colors["muted"])
+        label(draw, (654, 810), "−" + format_time(max(0, self.duration - seconds)), self.text_font("time", "time", 18), self.colors["muted"], anchor="rs")
         draw.rectangle((96, 950, 96 + round(558 * progress), 954), fill=(255, 255, 255, 245))
         draw.ellipse((88 + round(558 * progress), 944, 104 + round(558 * progress), 960), fill=(255, 255, 255, 240))
         return image
@@ -303,9 +304,9 @@ class LayoutRenderer(FrameRenderer):
     def _paint_vinyl_info(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
         draw=ImageDraw.Draw(image)
-        label(draw, (1055, 170), self.project.get("title") or "未命名歌曲", font("sans_bold", 48), self.colors["title"], 670)
-        label(draw, (1058, 220), self.project.get("artist") or "未填写主播", font("sans", 25), self.colors["artist"], 665)
-        label(draw, (1058, 258), self.project.get("album") or "歌回切片", font("sans", 20), self.colors["album"], 670)
+        label(draw, (1055, 170), self.project.get("title") or "未命名歌曲", self.text_font("title", "sans_bold", 48), self.colors["title"], 670)
+        label(draw, (1058, 220), self.project.get("artist") or "未填写主播", self.text_font("artist", "sans", 25), self.colors["artist"], 665)
+        label(draw, (1058, 258), self.project.get("album") or "歌回切片", self.text_font("album", "sans", 20), self.colors["album"], 670)
         return image
 
     def _paint_vinyl_controls(self, seconds=0):
@@ -323,7 +324,7 @@ class LayoutRenderer(FrameRenderer):
     def _paint_vinyl_footer(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
         draw=ImageDraw.Draw(image)
-        label(draw, (110, 1022), self.project.get("footer") or "", font("sans", 18), (238, 246, 255, 148), 500)
+        label(draw, (110, 1022), self.project.get("footer") or "", self.text_font("footer", "sans", 18), (238, 246, 255, 148), 500)
         return image
 
     def _paint_vinyl_progress(self, seconds=0):
@@ -334,8 +335,8 @@ class LayoutRenderer(FrameRenderer):
         draw.rectangle((110, 946, 110 + round(1700 * progress), 949), fill=self.colors["progress"])
         x = 110 + round(1700 * progress)
         draw.ellipse((x - 7, 940, x + 7, 954), fill=self.colors["progress"])
-        label(draw, (110, 922), format_time(seconds), font("time", 20), self.colors["muted"])
-        label(draw, (1810, 922), format_time(self.duration), font("time", 20), self.colors["muted"], anchor="rs")
+        label(draw, (110, 922), format_time(seconds), self.text_font("time", "time", 20), self.colors["muted"])
+        label(draw, (1810, 922), format_time(self.duration), self.text_font("time", "time", 20), self.colors["muted"], anchor="rs")
         return image
 
     def _paint_vinyl_lyrics(self, seconds=0):
@@ -356,15 +357,18 @@ class LayoutRenderer(FrameRenderer):
             _corner(draw,x,y,dx,dy,color=ink)
         return image
 
+    def _hydrogen_font(self, role):
+        return lambda default, size: self.text_font(role, default, size)
+
     def _paint_hydrogen_header(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
         draw=ImageDraw.Draw(image)
         project=self.project; duration=self.duration
         palette=hydrogen_theme.theme_ink(project); ink=palette['ink']; muted=palette['muted']
         title=project.get('title') or '未命名歌曲'
-        _text(draw,project.get("artist") or "主播名称",48,26,32,font,310,ink,bold=True)
+        _text(draw,project.get("artist") or "主播名称",48,26,32,self._hydrogen_font("artist"),310,ink,bold=True)
         title = project.get("title") or "未命名歌曲"
-        header_font = font("sans_bold",16)
+        header_font = self.text_font("title","sans_bold",16)
         header_title = wrap_text(re.sub(r"\s+"," ",str(title)).strip() or "未命名歌曲",header_font.getlength,316,1)[0]
         header_width = max(100,math.ceil(header_font.getlength(header_title))+44)
         for x,y,dx,dy in [(398,30,1,1),(398,58,1,-1),(398+header_width,30,-1,1),(398+header_width,58,-1,-1)]:
@@ -384,12 +388,20 @@ class LayoutRenderer(FrameRenderer):
         palette=hydrogen_theme.theme_ink(project); ink=palette['ink']; muted=palette['muted']
         title=project.get('title') or '未命名歌曲'
         title_size = 32
-        while title_size > 22 and font("sans_bold",title_size).getlength(title) > 402:
+        while title_size > 22 and self.text_font("title","sans_bold",title_size).getlength(title) > 402:
             title_size -= 1
         draw.rectangle((78,588,82,622),fill=ink)
-        _text(draw,title,96,588,title_size,font,402,ink,bold=True)
+        _text(draw,title,96,588,title_size,self._hydrogen_font("title"),402,ink,bold=True)
         metadata = " / ".join(str(value) for value in [project.get("artist") or "未填写主播",project.get("album")] if value)
-        _text(draw,metadata,78,642,14,font,420,muted)
+        if self.custom_fonts and {"artist", "album"} & self.custom_fonts.faces.keys():
+            artist = project.get("artist") or "未填写主播"
+            artist_font = self.text_font("artist", "sans", 14)
+            _text(draw,artist,78,642,14,self._hydrogen_font("artist"),420,muted)
+            x = round(78 + artist_font.getlength(artist + " "))
+            if project.get("album") and x < 498:
+                _text(draw,"/ " + project["album"],x,642,14,self._hydrogen_font("album"),498-x,muted)
+        else:
+            _text(draw,metadata,78,642,14,font,420,muted)
         return image
 
     def _paint_hydrogen_controls(self, seconds=0):
@@ -412,8 +424,8 @@ class LayoutRenderer(FrameRenderer):
         title=project.get('title') or '未命名歌曲'
         draw.rectangle((78,908,497,924),outline=ink,width=1)
         draw.rectangle((79,909,496,923),fill=ink)
-        _text(draw,"VOLUME",78,930,15,font,color=ink,mono=True)
-        _text(draw,"100",464,930,15,font,color=ink,mono=True)
+        _text(draw,"VOLUME",78,930,15,self._hydrogen_font("decoration"),color=ink,mono=True)
+        _text(draw,"100",464,930,15,self._hydrogen_font("decoration"),color=ink,mono=True)
         return image
 
     def _paint_hydrogen_footer(self, seconds=0):
@@ -422,8 +434,8 @@ class LayoutRenderer(FrameRenderer):
         project=self.project; duration=self.duration
         palette=hydrogen_theme.theme_ink(project); ink=palette['ink']; muted=palette['muted']
         title=project.get('title') or '未命名歌曲'
-        _text(draw,project.get("footer") or "CREATED LOCALLY",78,1041,13,font,650,muted,mono=True)
-        _text(draw,"1920 x 1080 / LYRIC VIDEO",1564,1041,13,font,300,muted,mono=True)
+        _text(draw,project.get("footer") or "CREATED LOCALLY",78,1041,13,self._hydrogen_font("footer"),650,muted,mono=True)
+        _text(draw,"1920 x 1080 / LYRIC VIDEO",1564,1041,13,self._hydrogen_font("decoration"),300,muted,mono=True)
         return image
 
     def _paint_hydrogen_progress(self, seconds=0):

@@ -150,7 +150,7 @@ def cover_image(data_uri: str, transform: dict | None = None) -> Image.Image | N
         return None
 
 
-def placeholder_art(theme: str = "paper") -> Image.Image:
+def placeholder_art(theme: str = "paper", cover_font=None) -> Image.Image:
     colors = THEME_PALETTES.get(theme, THEME_PALETTES["paper"])
     top, middle, bottom = colors["cover_start"], colors["cover_middle"], colors["cover_end"]
     art = Image.new("RGBA", (643, 643))
@@ -168,7 +168,7 @@ def placeholder_art(theme: str = "paper") -> Image.Image:
         cx, cy = round(643 * 0.5), round(643 * 0.55)
         draw.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), outline=colors["cover_ring"], width=6)
     if theme != "vinyl-player":
-        label(draw, (321, 335), "COVER ART", font("english", 32), colors["cover_text"], anchor="ms")
+        label(draw, (321, 335), "COVER ART", cover_font or font("english", 32), colors["cover_text"], anchor="ms")
     return art
 
 
@@ -195,8 +195,9 @@ def scroll_center_index(lyrics: list[dict], seconds: float) -> float:
 
 
 class FrameRenderer:
-    def __init__(self, project: dict, duration: float, use_video: bool, *, external_vinyl_art: bool = False):
+    def __init__(self, project: dict, duration: float, use_video: bool, *, external_vinyl_art: bool = False, fonts=None):
         self.project = project
+        self.custom_fonts = fonts
         self.duration = duration
         self.use_video = use_video
         self.external_vinyl_art = external_vinyl_art
@@ -204,14 +205,22 @@ class FrameRenderer:
         self.colors = THEME_PALETTES.get(project.get("theme"), THEME_PALETTES["paper"])
         self.base = self._make_base()
 
+    def text_font(self, role, default, size):
+        if self.custom_fonts:
+            return self.custom_fonts.pil(role, default, size)
+        return font(default, size)
+
+    def _placeholder(self, theme):
+        return placeholder_art(theme, self.text_font("coverLabel", "english", 32))
+
     def _make_base(self) -> Image.Image:
         if self.project.get("theme") == "center-record":
-            artwork = cover_image(self.project.get("coverData",""),self.project.get("coverTransform")) or placeholder_art("vinyl-player")
+            artwork = cover_image(self.project.get("coverData",""),self.project.get("coverTransform")) or self._placeholder("vinyl-player")
             image,self._vinyl_art = center_record.make_base(self.project,self.use_video,artwork,self.external_vinyl_art,font)
             return image
         if self.project.get("theme") == "hydrogen-player":
             self._hydrogen_rows = hydrogen_theme.prepare_lyrics(self.lyrics, parse_time, font)
-            artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or placeholder_art("hydrogen-player")
+            artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or self._placeholder("hydrogen-player")
             return hydrogen_theme.make_base(self.project, self.duration, self.use_video, artwork, font)
         if self.project.get("theme") == "vinyl-player":
             return self._make_vinyl_base()
@@ -235,20 +244,20 @@ class FrameRenderer:
         image = Image.alpha_composite(image, panel)
         draw = ImageDraw.Draw(image)
         draw.line((790, 48, 790, 1032), fill=self.colors["panel_line"], width=1)
-        label(draw, (92, 112), "NOW PLAYING", font("sans_bold", 27), self.colors["heading"])
-        label(draw, (735, 112), "TRACK 01", font("sans_bold", 27), self.colors["heading"], anchor="rs")
+        label(draw, (92, 112), "NOW PLAYING", self.text_font("decoration", "sans_bold", 27), self.colors["heading"])
+        label(draw, (735, 112), "TRACK 01", self.text_font("decoration", "sans_bold", 27), self.colors["heading"], anchor="rs")
 
         if self.use_video:
             image.paste((0, 0, 0, 0), (92, 145, 735, 788))
         else:
-            artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or placeholder_art(self.project.get("theme", "paper"))
+            artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or self._placeholder(self.project.get("theme", "paper"))
             image.alpha_composite(artwork, (92, 145))
         draw = ImageDraw.Draw(image)
         draw.rectangle((91, 144, 735, 788), outline=self.colors["cover_border"], width=2)
-        label(draw, (92, 836), self.project.get("album") or "歌回切片", font("sans_bold", 23), self.colors["album"], 643)
-        label(draw, (92, 910), self.project.get("title") or "未命名歌曲", font("serif", 64), self.colors["title"], 643)
-        label(draw, (92, 958), self.project.get("artist") or "未填写主播", font("sans", 32), self.colors["artist"], 643)
-        label(draw, (92, 994), self.project.get("tags") or "", font("sans", 22), self.colors["tags"], 643)
+        label(draw, (92, 836), self.project.get("album") or "歌回切片", self.text_font("album", "sans_bold", 23), self.colors["album"], 643)
+        label(draw, (92, 910), self.project.get("title") or "未命名歌曲", self.text_font("title", "serif", 64), self.colors["title"], 643)
+        label(draw, (92, 958), self.project.get("artist") or "未填写主播", self.text_font("artist", "sans", 32), self.colors["artist"], 643)
+        label(draw, (92, 994), self.project.get("tags") or "", self.text_font("tags", "sans", 22), self.colors["tags"], 643)
         draw.polygon(((94, 1022), (111, 1012), (111, 1032)), outline=self.colors["transport"])
         draw.rectangle((132, 1016, 135, 1031), fill=self.colors["transport"])
         draw.rectangle((141, 1016, 144, 1031), fill=self.colors["transport"])
@@ -256,13 +265,13 @@ class FrameRenderer:
         draw.rectangle((92, 1044, 735, 1047), fill=self.colors["progress_base"])
 
         scrolling = self.project.get("lyricDisplay") == "scroll"
-        label(draw, (842, 105), "LYRIC SCROLL" if scrolling else "LYRIC CHRONOLOGY", font("english", 21), self.colors["eyebrow"])
-        label(draw, (842, 170), "歌词滚动" if scrolling else "歌词时间线", font("serif", 52), self.colors["secondary"])
-        label(draw, (1810, 169), f"{len(self.lyrics)} LINES", font("english", 25), self.colors["muted"], anchor="rs")
+        label(draw, (842, 105), "LYRIC SCROLL" if scrolling else "LYRIC CHRONOLOGY", self.text_font("decoration", "english", 21), self.colors["eyebrow"])
+        label(draw, (842, 170), "歌词滚动" if scrolling else "歌词时间线", self.text_font("decoration", "serif", 52), self.colors["secondary"])
+        label(draw, (1810, 169), f"{len(self.lyrics)} LINES", self.text_font("decoration", "english", 25), self.colors["muted"], anchor="rs")
         draw.line((842, 196, 1810, 196), fill=self.colors["line"], width=1)
         draw.line((842, 1000, 1810, 1000), fill=self.colors["line"], width=1)
-        label(draw, (842, 1038), self.project.get("description") or self.project.get("album") or "", font("sans_bold", 23), self.colors["muted"], 630)
-        label(draw, (1810, 1038), self.project.get("footer") or "", font("english", 20), self.colors["muted"], 320, anchor="rs")
+        label(draw, (842, 1038), self.project.get("description") or self.project.get("album") or "", self.text_font("description", "sans_bold", 23), self.colors["muted"], 630)
+        label(draw, (1810, 1038), self.project.get("footer") or "", self.text_font("footer", "english", 20), self.colors["muted"], 320, anchor="rs")
         return image
 
     def _make_vinyl_base(self) -> Image.Image:
@@ -307,7 +316,7 @@ class FrameRenderer:
         image.alpha_composite(disc)
         art = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform"))
         if art is None:
-            art = placeholder_art("vinyl-player")
+            art = self._placeholder("vinyl-player")
         art = art.resize((300, 300), Image.Resampling.LANCZOS)
         self._vinyl_art = art
         mask = Image.new("L", (300, 300), 0)
@@ -323,9 +332,9 @@ class FrameRenderer:
         draw.ellipse((430, 167, 466, 203), fill="#dce1e9")
         draw.ellipse((440, 177, 456, 193), fill="#1c2536")
         draw.rectangle((728, 314, 768, 341), fill="#f6f7f8")
-        label(draw, (1055, 170), self.project.get("title") or "未命名歌曲", font("sans_bold", 48), self.colors["title"], 670)
-        label(draw, (1058, 220), self.project.get("artist") or "未填写主播", font("sans", 25), self.colors["artist"], 665)
-        label(draw, (1058, 258), self.project.get("album") or "歌回切片", font("sans", 20), self.colors["album"], 670)
+        label(draw, (1055, 170), self.project.get("title") or "未命名歌曲", self.text_font("title", "sans_bold", 48), self.colors["title"], 670)
+        label(draw, (1058, 220), self.project.get("artist") or "未填写主播", self.text_font("artist", "sans", 25), self.colors["artist"], 665)
+        label(draw, (1058, 258), self.project.get("album") or "歌回切片", self.text_font("album", "sans", 20), self.colors["album"], 670)
         draw.rectangle((110, 946, 1810, 949), fill=(244, 249, 255, 102))
         draw.polygon(((876, 994), (854, 1008), (876, 1022)), fill=(255, 250, 244, 230))
         draw.rectangle((850, 995, 854, 1022), fill=(255, 250, 244, 230))
@@ -334,7 +343,7 @@ class FrameRenderer:
         draw.rectangle((964, 993, 971, 1023), fill="#223657")
         draw.polygon(((1044, 994), (1066, 1008), (1044, 1022)), fill=(255, 250, 244, 230))
         draw.rectangle((1067, 995, 1071, 1022), fill=(255, 250, 244, 230))
-        label(draw, (110, 1022), self.project.get("footer") or "", font("sans", 18), (238, 246, 255, 148), 500)
+        label(draw, (110, 1022), self.project.get("footer") or "", self.text_font("footer", "sans", 18), (238, 246, 255, 148), 500)
         return image
 
     def _make_player_base(self) -> Image.Image:
@@ -362,7 +371,7 @@ class FrameRenderer:
                 ambient.alpha_composite(source)
             image=Image.alpha_composite(ambient,wash)
 
-        artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or placeholder_art("flow-player")
+        artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or self._placeholder("flow-player")
         draw = ImageDraw.Draw(image)
         if self.use_video:
             image.paste((0, 0, 0, 0), (94, 126, 654, 686))
@@ -372,9 +381,9 @@ class FrameRenderer:
             image.alpha_composite(artwork, (94, 126))
         draw = ImageDraw.Draw(image)
         draw.rounded_rectangle((93, 125, 655, 687), radius=12, outline=self.colors["cover_border"], width=2)
-        label(draw, (96, 730), self.project.get("title") or "未命名歌曲", font("sans_bold", 22), self.colors["title"], 560)
-        label(draw, (96, 762), self.project.get("artist") or "未填写主播", font("sans", 18), self.colors["artist"], 370)
-        label(draw, (654, 762), self.project.get("album") or "歌回切片 / SIDE A", font("sans_bold", 17), self.colors["album"], 270, anchor="rs")
+        label(draw, (96, 730), self.project.get("title") or "未命名歌曲", self.text_font("title", "sans_bold", 22), self.colors["title"], 560)
+        label(draw, (96, 762), self.project.get("artist") or "未填写主播", self.text_font("artist", "sans", 18), self.colors["artist"], 370)
+        label(draw, (654, 762), self.project.get("album") or "歌回切片 / SIDE A", self.text_font("album", "sans_bold", 17), self.colors["album"], 270, anchor="rs")
         draw.rectangle((96, 820, 654, 823), fill=(255, 255, 255, 95))
         draw.rectangle((176, 850, 180, 872), fill=(255, 255, 255, 225))
         draw.polygon(((214, 849), (192, 860), (214, 871)), fill=(255, 255, 255, 225))
@@ -383,7 +392,7 @@ class FrameRenderer:
         draw.polygon(((508, 849), (530, 860), (508, 871)), fill=(255, 255, 255, 235))
         draw.rectangle((542, 850, 546, 872), fill=(255, 255, 255, 235))
         draw.rectangle((96, 950, 654, 954), fill=(255, 255, 255, 120))
-        label(draw, (96, 1030), self.project.get("footer") or "", font("sans_bold", 14), (255, 255, 255, 210), 520)
+        label(draw, (96, 1030), self.project.get("footer") or "", self.text_font("footer", "sans_bold", 14), (255, 255, 255, 210), 520)
         if self.use_video:
             image.paste((0, 0, 0, 0), (94, 126, 654, 686))
             ImageDraw.Draw(image).rounded_rectangle((93, 125, 655, 687), radius=12, outline=self.colors["cover_border"], width=2)
@@ -410,25 +419,25 @@ class FrameRenderer:
             draw.rectangle((110, 946, 110 + round(1700 * progress), 949), fill=self.colors["progress"])
             x = 110 + round(1700 * progress)
             draw.ellipse((x - 7, 940, x + 7, 954), fill=self.colors["progress"])
-            label(draw, (110, 922), format_time(seconds), font("time", 20), self.colors["muted"])
-            label(draw, (1810, 922), format_time(self.duration), font("time", 20), self.colors["muted"], anchor="rs")
+            label(draw, (110, 922), format_time(seconds), self.text_font("time", "time", 20), self.colors["muted"])
+            label(draw, (1810, 922), format_time(self.duration), self.text_font("time", "time", 20), self.colors["muted"], anchor="rs")
             self._draw_vinyl_lyrics(image, seconds)
             return image
         if self.project.get("theme") == "flow-player":
             progress = max(0, min(1, seconds / max(self.duration, 1)))
             draw.rectangle((96, 820, 96 + round(558 * progress), 823), fill=(255, 255, 255, 245))
-            label(draw, (96, 810), format_time(seconds), font("time", 18), self.colors["muted"])
-            label(draw, (654, 810), "−" + format_time(max(0, self.duration - seconds)), font("time", 18), self.colors["muted"], anchor="rs")
+            label(draw, (96, 810), format_time(seconds), self.text_font("time", "time", 18), self.colors["muted"])
+            label(draw, (654, 810), "−" + format_time(max(0, self.duration - seconds)), self.text_font("time", "time", 18), self.colors["muted"], anchor="rs")
             draw.rectangle((96, 950, 96 + round(558 * progress), 954), fill=(255, 255, 255, 245))
             draw.ellipse((88 + round(558 * progress), 944, 104 + round(558 * progress), 960), fill=(255, 255, 255, 240))
             self._draw_player_lyrics(image, seconds)
             return image
-        label(draw, (284, 1031), format_time(seconds) + " / " + format_time(self.duration), font("time", 22), self.colors["muted"])
+        label(draw, (284, 1031), format_time(seconds) + " / " + format_time(self.duration), self.text_font("time", "time", 22), self.colors["muted"])
         progress = max(0, min(1, seconds / max(self.duration, 1)))
         draw.rectangle((92, 1044, 92 + round(643 * progress), 1047), fill=self.colors["progress"])
 
         if not self.lyrics:
-            label(draw, (842, 284), "歌词会按照时间出现在这里", font("sans", 30), self.colors["empty"])
+            label(draw, (842, 284), "歌词会按照时间出现在这里", self.text_font("lyric", "sans", 30), self.colors["empty"])
             return image
         selected = -1
         for index, line in enumerate(self.lyrics):
@@ -447,17 +456,17 @@ class FrameRenderer:
                 if active:
                     draw.rectangle((830, y - 27, 1824, y + 49), fill=self.colors["active_background"])
                     draw.rectangle((830, y - 27, 834, y + 49), fill=self.colors["active_accent"])
-                label(draw, (850, y + 5), format_time(parse_time(line.get("time", 0))), font("time", 21), self.colors["active_time"] if active else self.colors["idle_time"])
-                label(draw, (1000, y + 3), line.get("text") or "（空白歌词）", font("sans_bold" if active else "sans", 30), self.colors["active_text"] if active else self.colors["idle_text"], 750)
+                label(draw, (850, y + 5), format_time(parse_time(line.get("time", 0))), self.text_font("time", "time", 21), self.colors["active_time"] if active else self.colors["idle_time"])
+                label(draw, (1000, y + 3), line.get("text") or "（空白歌词）", self.text_font("lyric", "sans_bold" if active else "sans", 30), self.colors["active_text"] if active else self.colors["idle_text"], 750)
                 if line.get("translation"):
-                    label(draw, (1000, y + 32), line["translation"], font("serif", 20), self.colors["active_translation"] if active else self.colors["idle_translation"], 760)
+                    label(draw, (1000, y + 32), line["translation"], self.text_font("translation", "serif", 20), self.colors["active_translation"] if active else self.colors["idle_translation"], 760)
                 draw.line((842, y + 55, 1810, y + 55), fill=self.colors["lyric_line"], width=1)
         return image
 
     def _draw_vinyl_lyrics(self, image: Image.Image, seconds: float) -> None:
         draw = ImageDraw.Draw(image)
         if not self.lyrics:
-            label(draw, (1058, 557), "导入歌词后，会在这里逐句浮现", font("sans", 30), self.colors["empty"])
+            label(draw, (1058, 557), "导入歌词后，会在这里逐句浮现", self.text_font("lyric", "sans", 30), self.colors["empty"])
             return
         selected = max(0, sum(parse_time(line.get("time", 0)) <= seconds + .02 for line in self.lyrics) - 1)
         scrolling = self.project.get("lyricDisplay") == "scroll"
@@ -478,14 +487,14 @@ class FrameRenderer:
             alpha = round(255 * edge * (entering if active else max(.16, .52 - abs(index - center) * .1)))
             size = 36 if active else 29
             color = ImageColor.getrgb(self.colors["active_text"] if active else self.colors["idle_text"])
-            label(draw, (1058, y), line.get("text") or "（空白歌词）", font("sans_bold" if active else "sans", size), (*color, alpha), 650)
+            label(draw, (1058, y), line.get("text") or "（空白歌词）", self.text_font("lyric", "sans_bold" if active else "sans", size), (*color, alpha), 650)
             if line.get("translation"):
                 tone = ImageColor.getrgb(self.colors["active_translation"] if active else self.colors["idle_translation"])
-                label(draw, (1060, y + 30), line["translation"], font("sans", 20), (*tone, alpha), 650)
+                label(draw, (1060, y + 30), line["translation"], self.text_font("translation", "sans", 20), (*tone, alpha), 650)
 
     def _draw_player_lyrics(self, image: Image.Image, seconds: float) -> None:
         if not self.lyrics:
-            label(ImageDraw.Draw(image), (810, 520), "导入歌词后，会在这里逐句浮现", font("sans", 34), self.colors["empty"])
+            label(ImageDraw.Draw(image), (810, 520), "导入歌词后，会在这里逐句浮现", self.text_font("lyric", "sans", 34), self.colors["empty"])
             return
         selected = -1
         for index, line in enumerate(self.lyrics):
@@ -510,10 +519,10 @@ class FrameRenderer:
             color = self.colors["active_text"] if active else self.colors["idle_text"]
             alpha = 255 if active else round(max(.13, 1 - distance * .25) * 255)
             font_size = 39 if active else 33
-            lyric_font = font("sans_bold" if active else "sans", font_size)
+            lyric_font = self.text_font("lyric", "sans_bold" if active else "sans", font_size)
             text = fit_text(line.get("text") or "（空白歌词）", lyric_font, 950)
             trans_color = self.colors["active_translation"] if active else self.colors["idle_translation"]
-            trans_font = font("sans", 21 if active else 18)
+            trans_font = self.text_font("translation", "sans", 21 if active else 18)
             if not active:
                 # Each neighboring line receives a subtle soft edge; the sharp active line remains dominant.
                 line_layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
@@ -550,10 +559,10 @@ class FrameRenderer:
             if active:
                 draw.rectangle((830, y - 27, 1824, y + 49), fill=self.colors["active_background"])
                 draw.rectangle((830, y - 27, 834, y + 49), fill=self.colors["active_accent"])
-            label(draw, (850, y + 5), format_time(parse_time(line.get("time", 0))), font("time", 21), self.colors["active_time"] if active else self.colors["idle_time"])
-            label(draw, (1000, y + 3), line.get("text") or "（空白歌词）", font("sans_bold" if active else "sans", 30), self.colors["active_text"] if active else self.colors["idle_text"], 750)
+            label(draw, (850, y + 5), format_time(parse_time(line.get("time", 0))), self.text_font("time", "time", 21), self.colors["active_time"] if active else self.colors["idle_time"])
+            label(draw, (1000, y + 3), line.get("text") or "（空白歌词）", self.text_font("lyric", "sans_bold" if active else "sans", 30), self.colors["active_text"] if active else self.colors["idle_text"], 750)
             if line.get("translation"):
-                label(draw, (1000, y + 32), line["translation"], font("serif", 20), self.colors["active_translation"] if active else self.colors["idle_translation"], 760)
+                label(draw, (1000, y + 32), line["translation"], self.text_font("translation", "serif", 20), self.colors["active_translation"] if active else self.colors["idle_translation"], 760)
             draw.line((842, y + 55, 1810, y + 55), fill=self.colors["lyric_line"], width=1)
 
         fade = Image.new("L", image.size, 0)

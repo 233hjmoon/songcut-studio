@@ -132,3 +132,11 @@ body[data-theme="flow-player"] #flow-background-controls label.button{display:in
 .pendant-section > .button { margin: 5px 6px 8px 0; }
 .pendant-section [hidden] { display:none !important; }
 #draft-backup-save[hidden] { display:none !important; }
+
+
+.studio-font-panel summary { cursor: pointer; font-weight: 700; }
+#font-roles { margin: 12px 0; }
+#font-roles > label { min-width: 0; }
+.font-sample { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.font-embed { display: flex; gap: 8px; align-items: center; }
+.font-embed input { width: auto; }

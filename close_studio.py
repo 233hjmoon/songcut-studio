@@ -6,7 +6,7 @@ import argparse
 from urllib.request import Request, urlopen
 
 
-def request_shutdown(port: int = 8765) -> bool:
+def request_shutdown(port: int = 8771) -> bool:
     request = Request(
         f"http://127.0.0.1:{port}/api/shutdown",
         data=b"",
@@ -19,7 +19,7 @@ def request_shutdown(port: int = 8765) -> bool:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="关闭歌切制作台本机服务")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8771)
     args = parser.parse_args()
     try:
         if request_shutdown(args.port):

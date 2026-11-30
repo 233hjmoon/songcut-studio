@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
-  <title>歌切制作台</title>
+  <title>歌切制作台 · 多字体开发版</title>
   <link rel="stylesheet" href="styles.css?v=pendant1">
 </head>
 <body>
@@ -24,7 +24,7 @@
   </header>
 
   <div id="shutdown-screen" class="shutdown-screen hidden" role="status" aria-live="polite">
-    <div class="shutdown-card"><span class="eyebrow">STUDIO CLOSED</span><h1>制作台已关闭</h1><p>本机服务和正在进行的合成已停止。要继续使用，请重新双击“启动制作台.bat”，然后刷新页面。</p></div>
+    <div class="shutdown-card"><span class="eyebrow">STUDIO CLOSED</span><h1>制作台已关闭</h1><p>本机服务和正在进行的合成已停止。要继续使用，请重新双击“启动字体扩展版.bat”，然后刷新页面。</p></div>
   </div>
 
   <main class="workspace">
@@ -186,6 +186,15 @@
         <label class="full-field">歌曲简介<textarea id="song-description" rows="2" placeholder="可以写一句简短介绍"></textarea></label>
       </section>
 
+      <details id="studio-font-panel" class="editor-section studio-font-panel">
+        <summary>成片字体</summary>
+        <p class="field-note">导入字体后，可为当前主题的各项文字单独选择。字体保存在本机浏览器。</p>
+        <label class="button ghost" for="font-files">导入 TTF / OTF</label>
+        <input id="font-files" type="file" accept=".ttf,.otf" multiple hidden>
+        <div id="font-roles" class="fields two"></div>
+        <label class="font-embed"><input id="font-embed" type="checkbox"> 保存项目 JSON 时附带所用字体</label>
+      </details>
+
       <section class="editor-section lyrics-section">
         <div class="editor-section-title"><span class="number">03</span><h3>歌词时间线</h3><span id="line-count" class="count">0 行</span></div>
         <p class="field-note">每行写一个出现时间。播放时点“取当前时间”即可快速打点。</p>
@@ -229,8 +238,8 @@
   <script src="export-timeline.js"></script>
   <script src="recording-export.js"></script>
   <script src="vinyl-theme.js?v=merge1"></script>
-  <script src="hydrogen-theme.js?v=merge1"></script>
-  <script src="center-record.js?v=pendant1"></script>
+  <script src="hydrogen-theme.js?v=fonts1"></script>
+  <script src="center-record.js?v=fonts1"></script>
   <script src="flow-text-cache.js?v=2"></script>
   <script src="layout-presets.js?v=1"></script>
   <script src="layout-editor.js?v=pendant1"></script>
@@ -239,6 +248,7 @@
   <script src="pendants.js?v=squash2"></script>
   <script src="pendant-storage.js?v=1"></script>
   <script src="pendant-manager.js?v=squash2"></script>
-  <script src="app.js?v=squash2"></script>
+  <script src="studio-fonts.js?v=1"></script>
+  <script src="app.js?v=fonts2"></script>
 </body>
 </html>

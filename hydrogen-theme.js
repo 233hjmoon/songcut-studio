@@ -134,8 +134,8 @@
   }
 
   let hydrogenTextCache = null;
-  function text(ctx, value, x, y, size, width, color = WHITE, bold = false, mono = false, blur = 0) {
-    ctx.font = (bold ? "700 " : "") + size + "px " + (mono ? "Consolas,monospace" : "'Microsoft YaHei',sans-serif");
+  function text(ctx, value, x, y, size, width, color = WHITE, bold = false, mono = false, blur = 0, choose = font => font) {
+    ctx.font = choose((bold ? "700 " : "") + size + "px " + (mono ? "Consolas,monospace" : "'Microsoft YaHei',sans-serif"));
     ctx.fillStyle = color;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
@@ -155,6 +155,9 @@
   let cachedKey = "", cachedRows = [];
   function draw(ctx, project, options) {
     const { lines, seconds, duration, playing, drawCover, parseTime } = options;
+    const font = (role, css) => root.SongcutStudioFonts?.select(project, role, css) || css;
+    const write = (role, value, x, y, size, width, color, bold, mono, blur) =>
+      text(ctx, value, x, y, size, width, color, bold, mono, blur, css => font(role, css));
     const group = (id, draw) => root.SongcutLayout ? root.SongcutLayout.drawGroup(ctx,project,id,draw) : draw();
     const light = project.hydrogenAppearance === "light";
     const ink = light ? "#101c23" : WHITE, muted = light ? "#4b606a" : "#c4ced5";
@@ -174,9 +177,9 @@
     corner(ctx, 64, 564, 1, -1); corner(ctx, 512, 564, -1, -1);
     });
     group("header", () => {
-    text(ctx, project.artist || "主播名称", 48, 26, 32, 310, ink, true);
+    write("artist", project.artist || "主播名称", 48, 26, 32, 310, ink, true);
     ctx.save();
-    ctx.font = "700 16px 'Microsoft YaHei',sans-serif";
+    ctx.font = font("title", "700 16px 'Microsoft YaHei',sans-serif");
     const headerTitle = wrapText(String(project.title || "未命名歌曲").replace(/\s+/g," ").trim() || "未命名歌曲",
       s => ctx.measureText(s).width,316,1)[0];
     ctx.textBaseline = "alphabetic";
@@ -193,23 +196,30 @@
     const title = project.title || "未命名歌曲";
     let titleSize = 32;
     while (titleSize > 22) {
-      ctx.font = "700 " + titleSize + "px 'Microsoft YaHei',sans-serif";
+      ctx.font = font("title", "700 " + titleSize + "px 'Microsoft YaHei',sans-serif");
       if (ctx.measureText(title).width <= 402) break;
       titleSize--;
     }
     ctx.fillStyle = ink; ctx.fillRect(78, 588, 5, 35);
-    text(ctx, title, 96, 588, titleSize, 402, ink, true);
-    text(ctx, [project.artist || "未填写主播",project.album].filter(Boolean).join(" / "), 78, 642, 14, 420, muted);
+    write("title", title, 96, 588, titleSize, 402, ink, true);
+    const artist = project.artist || "未填写主播";
+    if (project.fonts?.artist || project.fonts?.album) {
+      write("artist", artist, 78, 642, 14, 420, muted);
+      const x = 78 + ctx.measureText(artist + " / ").width;
+      if (project.album && x < 490) write("album", "/ " + project.album, x - ctx.measureText("/ ").width, 642, 14, 498 - x, muted);
+    } else {
+      write("artist", [artist, project.album].filter(Boolean).join(" / "), 78, 642, 14, 420, muted);
+    }
     });
     group("progress", () => {
     const clock = s => {
       const whole = Math.max(0, Math.floor(s)), hours = Math.floor(whole / 3600);
       return (hours ? String(hours).padStart(2,"0") + ":" : "") + String(Math.floor(whole / 60) % 60).padStart(2,"0") + ":" + String(whole % 60).padStart(2,"0");
     };
-    text(ctx, clock(seconds), 78, 698, 18, 190, ink, true, true);
-    ctx.font = "700 18px Consolas,monospace";
+    write("time", clock(seconds), 78, 698, 18, 190, ink, true, true);
+    ctx.font = font("time", "700 18px Consolas,monospace");
     const total = clock(duration);
-    text(ctx, total, 498 - ctx.measureText(total).width, 698, 18, null, ink, true, true);
+    write("time", total, 498 - ctx.measureText(total).width, 698, 18, null, ink, true, true);
     ctx.strokeStyle = ink; ctx.lineWidth = 1;
     ctx.strokeRect(78.5,724.5,419,16);
     ctx.fillStyle = ink; ctx.fillRect(79,725,418 * Math.max(0,Math.min(1,seconds / Math.max(duration,.001))), 15);
@@ -224,19 +234,19 @@
     group("volume", () => {
     ctx.lineWidth = 1; ctx.strokeRect(78.5,908.5,419,16);
     ctx.fillRect(79,909,418,15);
-    text(ctx, "VOLUME", 78, 930, 15, null, ink, false, true);
-    text(ctx, "100", 464, 930, 15, null, ink, false, true);
+    write("decoration", "VOLUME", 78, 930, 15, null, ink, false, true);
+    write("decoration", "100", 464, 930, 15, null, ink, false, true);
     });
     group("lyrics", () => {
     // These marks are part of the video layout; the workbench controls remain outside the canvas.
-    const key = JSON.stringify(lines.map(line => [line.time, line.text, line.translation]));
+    const key = JSON.stringify([font("lyric", "28px sans-serif"), font("translation", "18px sans-serif"), lines.map(line => [line.time, line.text, line.translation])]);
     if (key !== cachedKey) {
       const mainMeasure = s => {
-        ctx.font = "700 28px 'Microsoft YaHei',sans-serif";
+        ctx.font = font("lyric", "700 28px 'Microsoft YaHei',sans-serif");
         return ctx.measureText(s).width;
       };
       const translationMeasure = s => {
-        ctx.font = "18px 'Microsoft YaHei',sans-serif";
+        ctx.font = font("translation", "18px 'Microsoft YaHei',sans-serif");
         return ctx.measureText(s).width;
       };
       cachedRows = prepareLyrics(lines, parseTime, mainMeasure, translationMeasure);
@@ -244,7 +254,7 @@
     }
     ctx.save();
     ctx.beginPath(); ctx.rect(LYRICS.x, LYRICS.top, LYRICS.width, LYRICS.bottom - LYRICS.top); ctx.clip();
-    if (!lines.length) text(ctx, "导入歌词后，会在这里逐句显示", LYRICS.textX, LYRICS.focus + 12, 28, LYRICS.textWidth, muted);
+    if (!lines.length) write("lyric", "导入歌词后，会在这里逐句显示", LYRICS.textX, LYRICS.focus + 12, 28, LYRICS.textWidth, muted);
     for (const row of layoutPrepared(cachedRows, seconds, project.lyricDisplay === "scroll").rows) {
       ctx.globalAlpha = row.alpha;
       const fillWidth = Math.round(LYRICS.width * row.fill);
@@ -269,8 +279,8 @@
         ctx.save();
         ctx.filter = "none";
         ctx.translate(LYRICS.textX,faceTop+10); ctx.scale(row.scale,row.scale);
-        row.main.forEach((line, i) => text(ctx, line, 0, i * 34, 28, null, dark ? "#111820" : idle, true, false, row.blur));
-        if (row.translation) text(ctx, row.translation, 0, 2 + row.main.length * 34, 18, null, dark ? "#17202a" : sub, false, false, row.blur);
+        row.main.forEach((line, i) => write("lyric", line, 0, i * 34, 28, null, dark ? "#111820" : idle, true, false, row.blur));
+        if (row.translation) write("translation", row.translation, 0, 2 + row.main.length * 34, 18, null, dark ? "#17202a" : sub, false, false, row.blur);
         ctx.restore();
       };
       drawRowText(row.fill === 1);
@@ -284,8 +294,8 @@
     ctx.restore();
     });
     group("footer", () => {
-    text(ctx, project.footer || "CREATED LOCALLY", 78, 1041, 13, 650, muted, false, true);
-    text(ctx, "1920 x 1080 / LYRIC VIDEO", 1564, 1041, 13, 300, muted, false, true);
+    write("footer", project.footer || "CREATED LOCALLY", 78, 1041, 13, 650, muted, false, true);
+    write("decoration", "1920 x 1080 / LYRIC VIDEO", 1564, 1041, 13, 300, muted, false, true);
     });
     ctx.restore();
   }

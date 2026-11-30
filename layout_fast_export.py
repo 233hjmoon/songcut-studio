@@ -7,7 +7,7 @@ from pathlib import Path
 import math
 from PIL import Image, ImageDraw
 from layout_render import LayoutRenderer, SCHEMA, transform_layer
-from direct_video import write_ass
+from direct_video import ass_filter, write_ass
 from renderer import vinyl_seconds_per_turn
 import hydrogen_theme
 from pendant_export import active_pendants, add_inputs, apply_layer, add_audio_mix, detect_video_codec
@@ -27,11 +27,11 @@ def _rail(theme, project):
 
 def build_fast_assets(job, contrast=None):
     path=Path(job['path']); project=job['project']; theme=project['theme']
-    renderer=LayoutRenderer(project,job['duration'],job['use_video'])
+    renderer=LayoutRenderer(project,job['duration'],job['use_video'],fonts=job.get('fonts'))
     layout=renderer.layout; bounds=SCHEMA[theme]
     renderer.background.save(path/'layout-background.png')
-    write_ass(project,job['duration'],path/'layout-lyrics.ass',only='lyrics',contrast=contrast)
-    write_ass(project,job['duration'],path/'layout-progress.ass',only='progress')
+    write_ass(project,job['duration'],path/'layout-lyrics.ass',only='lyrics',contrast=contrast,fonts=job.get('fonts'))
+    write_ass(project,job['duration'],path/'layout-progress.ass',only='progress',fonts=job.get('fonts'))
     dynamic_cover = bool(layout['cover']['visible'] and (job['use_video'] or theme in ('vinyl-player','center-record')))
     if dynamic_cover:
         if theme=='flow-player': box=(94,126,560); radius=12
@@ -152,7 +152,7 @@ def build_fast_command(job,ffmpeg,fps,assets):
         transform=assets['layout'][key];box=assets['bounds'][key];scale=transform['scale']
         width=max(2,round(WIDTH*scale));height=max(2,round(HEIGHT*scale))
         x=round(box['x']+transform['x']-box['x']*scale);y=round(box['y']+transform['y']-box['y']*scale)
-        graph.append(f'color=c=black@0:s=1920x1080:r={fps}:d={duration:.6f},format=rgba,ass=layout-{key}.ass:alpha=1,scale={width}:{height}:flags=bilinear[ass_{key}]')
+        graph.append(f'color=c=black@0:s=1920x1080:r={fps}:d={duration:.6f},format=rgba,{ass_filter(f"layout-{key}.ass", job)}:alpha=1,scale={width}:{height}:flags=bilinear[ass_{key}]')
         overlay(adapt('ass_'+key,key),x,y)
     for key,trans in assets['layout'].items():
         current=apply_layer(graph,current,pendants,pendant_inputs,key,fps)
