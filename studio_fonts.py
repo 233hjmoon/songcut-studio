@@ -83,12 +83,14 @@ def save_face(directory, identifier, data):
 
 
 class StudioFonts:
-    def __init__(self, selected=None, uploaded=None):
+    def __init__(self, selected=None, uploaded=None, sizes=None):
+        self.sizes = sizes or {}
         self.faces = {role: uploaded[identifier] for role, identifier in (selected or {}).items()}
         self._data = {}
         self._sizes = {}
 
     def pil(self, role, default, size):
+        size = self.size(role, size)
         face = self.faces.get(role)
         if not face:
             return font(default, size)
@@ -103,3 +105,13 @@ class StudioFonts:
     def ass(self, role, default="Microsoft YaHei"):
         face = self.faces.get(role)
         return face[1] if face else default
+
+    def size(self, role, base):
+        return max(1, int(base * self.sizes.get(role, 100) / 100 + .5))
+
+
+def font_sizes(value):
+    if not isinstance(value, dict):
+        return {}
+    return {role: min(150, max(50, size)) for role, size in value.items()
+            if role in ROLES and type(size) is int and size != 100}

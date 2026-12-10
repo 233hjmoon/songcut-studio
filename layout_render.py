@@ -85,7 +85,7 @@ class LayoutRenderer(FrameRenderer):
         self.lyrics=sorted(project.get('lyrics',[]),key=lambda line:parse_time(line.get('time',0)))
         self.colors=THEME_PALETTES[self.theme]
         self.artwork=cover_image(project.get('coverData',''),project.get('coverTransform')) or self._placeholder(self.theme)
-        self._hydrogen_rows=hydrogen_theme.prepare_lyrics(self.lyrics,parse_time,font)
+        self._hydrogen_rows=hydrogen_theme.prepare_lyrics(self.lyrics, parse_time, font, self.custom_fonts)
         self.background=self._make_background()
         prefix={'flow-player':'flow','vinyl-player':'vinyl','hydrogen-player':'hydrogen','center-record':'center'}[self.theme]
         self.painters={key:getattr(self,'_paint_'+prefix+'_'+key) for key in self.layout}
@@ -393,7 +393,7 @@ class LayoutRenderer(FrameRenderer):
         draw.rectangle((78,588,82,622),fill=ink)
         _text(draw,title,96,588,title_size,self._hydrogen_font("title"),402,ink,bold=True)
         metadata = " / ".join(str(value) for value in [project.get("artist") or "未填写主播",project.get("album")] if value)
-        if self.custom_fonts and {"artist", "album"} & self.custom_fonts.faces.keys():
+        if self.custom_fonts and {"artist", "album"} & (self.custom_fonts.faces.keys() | self.custom_fonts.sizes.keys()):
             artist = project.get("artist") or "未填写主播"
             artist_font = self.text_font("artist", "sans", 14)
             _text(draw,artist,78,642,14,self._hydrogen_font("artist"),420,muted)
@@ -448,15 +448,15 @@ class LayoutRenderer(FrameRenderer):
         progress = max(0, min(1, seconds / max(duration, .001)))
         if progress:
             draw.rectangle((79,725,79+max(1,round(418*progress))-1,739),fill=palette["ink"])
-        _text(draw,format_time(seconds),78,698,18,font,color=palette["ink"],mono=True)
+        _text(draw,format_time(seconds),78,698,18,self._hydrogen_font("time"),color=palette["ink"],mono=True)
         total = format_time(duration)
-        _text(draw,total,498-font("time",18).getlength(total),698,18,font,color=palette["ink"],mono=True)
+        _text(draw,total,498-self.text_font("time","time",18).getlength(total),698,18,self._hydrogen_font("time"),color=palette["ink"],mono=True)
         return image
 
     def _paint_hydrogen_lyrics(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
         draw=ImageDraw.Draw(image)
-        hydrogen_theme.draw_frame(image,self._hydrogen_rows,self.project,seconds,self.duration,font,format_time)
+        hydrogen_theme.draw_frame(image,self._hydrogen_rows,self.project,seconds,self.duration, font, format_time, self.custom_fonts)
         image.paste((0,0,0,0),(0,0,574,1080))
         return image
 

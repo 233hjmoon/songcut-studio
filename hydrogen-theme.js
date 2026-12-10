@@ -90,13 +90,15 @@
     return rows;
   }
 
-  function prepareLyrics(lines, parseTime, measure, measureTranslation = measure) {
+  function prepareLyrics(lines, parseTime, measure, measureTranslation = measure, sizes = {}) {
+    const mainStep = Math.ceil(34 * (sizes.lyric || 100) / 100);
+    const subStep = Math.ceil(24 * (sizes.translation || 100) / 100);
     let offset = 0;
     return lines.map((line, index) => {
       const main = wrapText(line.text || "（空白歌词）", measure, LYRICS.textWidth / 1.08, 2);
       const translation = line.translation ? wrapText(line.translation, measureTranslation, LYRICS.textWidth / 1.08, 1)[0] : "";
-      const height = Math.max(88, 24 + Math.ceil((main.length * 34 + (translation ? 24 : 0)) * 1.08));
-      const row = { index, time: parseTime(line.time), main, translation, height, offset };
+      const height = Math.max(88, 24 + Math.ceil((main.length * mainStep + (translation ? subStep : 0)) * 1.08));
+      const row = { index, time: parseTime(line.time), main, translation, mainStep, height, offset };
       offset += height;
       return row;
     });
@@ -203,7 +205,7 @@
     ctx.fillStyle = ink; ctx.fillRect(78, 588, 5, 35);
     write("title", title, 96, 588, titleSize, 402, ink, true);
     const artist = project.artist || "未填写主播";
-    if (project.fonts?.artist || project.fonts?.album) {
+    if (project.fonts?.artist || project.fonts?.album || project.fontSizes?.artist || project.fontSizes?.album) {
       write("artist", artist, 78, 642, 14, 420, muted);
       const x = 78 + ctx.measureText(artist + " / ").width;
       if (project.album && x < 490) write("album", "/ " + project.album, x - ctx.measureText("/ ").width, 642, 14, 498 - x, muted);
@@ -239,7 +241,7 @@
     });
     group("lyrics", () => {
     // These marks are part of the video layout; the workbench controls remain outside the canvas.
-    const key = JSON.stringify([font("lyric", "28px sans-serif"), font("translation", "18px sans-serif"), lines.map(line => [line.time, line.text, line.translation])]);
+    const key = JSON.stringify([project.fontSizes?.lyric, project.fontSizes?.translation, font("lyric", "28px sans-serif"), font("translation", "18px sans-serif"), lines.map(line => [line.time, line.text, line.translation])]);
     if (key !== cachedKey) {
       const mainMeasure = s => {
         ctx.font = font("lyric", "700 28px 'Microsoft YaHei',sans-serif");
@@ -249,7 +251,7 @@
         ctx.font = font("translation", "18px 'Microsoft YaHei',sans-serif");
         return ctx.measureText(s).width;
       };
-      cachedRows = prepareLyrics(lines, parseTime, mainMeasure, translationMeasure);
+      cachedRows = prepareLyrics(lines, parseTime, mainMeasure, translationMeasure, project.fontSizes);
       cachedKey = key;
     }
     ctx.save();
@@ -279,8 +281,8 @@
         ctx.save();
         ctx.filter = "none";
         ctx.translate(LYRICS.textX,faceTop+10); ctx.scale(row.scale,row.scale);
-        row.main.forEach((line, i) => write("lyric", line, 0, i * 34, 28, null, dark ? "#111820" : idle, true, false, row.blur));
-        if (row.translation) write("translation", row.translation, 0, 2 + row.main.length * 34, 18, null, dark ? "#17202a" : sub, false, false, row.blur);
+        row.main.forEach((line, i) => write("lyric", line, 0, i * row.mainStep, 28, null, dark ? "#111820" : idle, true, false, row.blur));
+        if (row.translation) write("translation", row.translation, 0, 2 + row.main.length * row.mainStep, 18, null, dark ? "#17202a" : sub, false, false, row.blur);
         ctx.restore();
       };
       drawRowText(row.fill === 1);

@@ -134,13 +134,16 @@ def wrap_text(value, measure, width, max_lines=2):
 def prepare_lyrics(lines, parse_time, font, fonts=None):
     main_font = fonts.pil("lyric", "sans_bold", 28) if fonts else font("sans_bold", 28)
     sub_font = fonts.pil("translation", "sans", 18) if fonts else font("sans", 18)
+    sizes = fonts.sizes if fonts else {}
+    main_step = math.ceil(34 * sizes.get('lyric', 100) / 100)
+    sub_step = math.ceil(24 * sizes.get('translation', 100) / 100)
     rows, offset = [], 0
     for index, line in enumerate(lines):
         main = wrap_text(line.get("text") or "（空白歌词）", main_font.getlength, LYRICS["text_width"]/1.08)
         translation = wrap_text(line.get("translation", ""), sub_font.getlength, LYRICS["text_width"]/1.08, 1)[0]
-        height = max(88, 24 + math.ceil((len(main) * 34 + (24 if translation else 0)) * 1.08))
+        height = max(88, 24 + math.ceil((len(main) * main_step + (sub_step if translation else 0)) * 1.08))
         rows.append({"index": index, "time": parse_time(line.get("time", 0)), "main": main,
-                     "translation": translation, "height": height, "offset": offset})
+                     "translation": translation, "main_step": main_step, "height": height, "offset": offset})
         offset += height
     return rows
 
@@ -238,20 +241,21 @@ def make_base(project, duration, use_video, artwork, font):
 
 
 @lru_cache(maxsize=64)
-def _lyric_text_layer(main, translation, dark, blur, font, light=False):
+def _lyric_text_layer(main, translation, dark, blur, main_font, sub_font, main_step, height, light=False):
     """Cache small glyph layers; never blur the full video frame or the white bar."""
-    height = max(88, 24 + len(main) * 34 + (24 if translation else 0))
     ink = Image.new("RGBA", (LYRICS["width"]+12, height+12))
     draw = ImageDraw.Draw(ink)
     for index, line in enumerate(main):
-        _text(draw,line,34,16+index*34,28,font,color="#111820" if dark else "#304853" if light else WHITE,bold=True)
+        draw.text((34,16+index*main_step),line,font=main_font,anchor="lt",fill="#111820" if dark else "#304853" if light else WHITE)
     if translation:
-        _text(draw,translation,34,18+len(main)*34,18,font,color="#17202a" if dark else "#5a707a" if light else "#c4ced5")
+        draw.text((34,18+len(main)*main_step),translation,font=sub_font,anchor="lt",fill="#17202a" if dark else "#5a707a" if light else "#c4ced5")
     return ink.filter(ImageFilter.GaussianBlur(blur)) if blur else ink
 
 
-def _lyric_ink(row, dark, font, light=False):
-    ink = _lyric_text_layer(tuple(row["main"]),row["translation"],dark,row["blur"],font,light)
+def _lyric_ink(row, dark, font, light=False, fonts=None):
+    main = fonts.pil('lyric','sans_bold',28) if fonts else font('sans_bold',28)
+    sub = fonts.pil('translation','sans',18) if fonts else font('sans',18)
+    ink = _lyric_text_layer(tuple(row["main"]),row["translation"],dark,row["blur"],main,sub,row["main_step"],row["height"],light)
     if row["scale"] != 1:
         ink = ink.resize((round(ink.width*row["scale"]),round(ink.height*row["scale"])),Image.Resampling.LANCZOS)
     if row["alpha"] < 1:
@@ -290,7 +294,7 @@ def _draw_card(layer,row,width,top):
     draw.line((574,top+height-1,573+width,top+height-1),fill=(126,146,164,round(89*depth*row["alpha"])),width=1)
 
 
-def draw_frame(image, rows, project, seconds, duration, font, format_time):
+def draw_frame(image, rows, project, seconds, duration, font, format_time, fonts=None):
     draw = ImageDraw.Draw(image)
     light = project.get("hydrogenAppearance") == "light"
     palette = theme_ink(project)
@@ -311,9 +315,9 @@ def draw_frame(image, rows, project, seconds, duration, font, format_time):
             _draw_card(layer,row,fill_width,top)
         left = round(602-34*row["scale"])
         ink_top = round(top+10-16*row["scale"])
-        _composite_clipped(layer,_lyric_ink(row,row["fill"] == 1,font,light),left,ink_top,(574,116,1868,1000))
+        _composite_clipped(layer,_lyric_ink(row,row["fill"] == 1,font,light,fonts),left,ink_top,(574,116,1868,1000))
         if fill_width > 0 and row["fill"] < 1:
-            ink = _lyric_ink(row,True,font,light)
+            ink = _lyric_ink(row,True,font,light,fonts)
             _composite_clipped(layer,ink,left,ink_top,(574,max(116,top),574+fill_width,min(1000,top+row["height"]-10)))
     image.alpha_composite(layer.crop((574,116,1868,1000)),(574,116))
     return image

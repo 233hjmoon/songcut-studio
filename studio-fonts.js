@@ -35,8 +35,19 @@
     return [...new Set(keys.map(key => project.fonts?.[key]).filter(validId))];
   }
   function select(project, role, css) {
+    const percent = project.fontSizes?.[role];
+    if (percent) css = css.replace(/([\d.]+)px/, (_, n) => Math.round(Number(n)*percent/100) + "px");
     const item = library.get(project.fonts?.[role]);
     return item ? css.replace(/(px\s+)/, '$1"' + item.family + '",') : css;
+  }
+  function normalizeSizes(input) {
+    const sizes = {};
+    for (const role of Object.keys(labels)) {
+      if (!Number.isFinite(input?.[role])) continue;
+      const percent = Math.max(50, Math.min(150, Math.round(input[role])));
+      if (percent !== 100) sizes[role] = percent;
+    }
+    return sizes;
   }
 
   function store() {
@@ -124,8 +135,9 @@
       const project = getProject();
       const fragment = document.createDocumentFragment();
       for (const role of rolesFor(project.theme)) {
-        const field = document.createElement("label");
-        field.textContent = labels[role];
+        const field = document.createElement("div");
+        const name = document.createElement("label");
+        name.textContent = labels[role];
         const selectFont = document.createElement("select");
         selectFont.add(new Option("主题默认", ""));
         for (const item of library.values()) selectFont.add(new Option(item.name, item.id));
@@ -143,7 +155,25 @@
           preview.style.font = select(project, role, '16px "Microsoft YaHei",sans-serif');
           onChange();
         });
-        field.append(selectFont, preview);
+        name.append(selectFont);
+        const sizeLabel = document.createElement("label");
+        sizeLabel.className = "font-size-control";
+        const slider = document.createElement("input");
+        slider.type = "range"; slider.min = "50"; slider.max = "150";
+        slider.value = project.fontSizes[role] || 100;
+        slider.setAttribute("aria-label", labels[role] + "字号");
+        const value = document.createElement("output");
+        value.textContent = slider.value + "%";
+        slider.addEventListener("input", () => {
+          const percent = slider.valueAsNumber;
+          if (percent === 100) delete project.fontSizes[role];
+          else project.fontSizes[role] = percent;
+          value.textContent = percent + "%";
+          preview.style.font = select(project, role, '16px "Microsoft YaHei",sans-serif');
+          onChange();
+        });
+        sizeLabel.append("字号", slider, value);
+        field.append(name, sizeLabel, preview);
         fragment.append(field);
       }
       rows.replaceChildren(fragment);
@@ -164,7 +194,7 @@
     refresh();
     return { refresh };
   }
-  const api = { normalize, rolesFor, usedIds, select, load, attach, pack, unpack, get: id => library.get(id) };
+  const api = { normalize, normalizeSizes, rolesFor, usedIds, select, load, attach, pack, unpack, get: id => library.get(id) };
   root.SongcutStudioFonts = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

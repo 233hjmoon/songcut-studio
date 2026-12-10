@@ -11,14 +11,24 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parent
 PORT = 8771
 URL = f'http://localhost:{PORT}/'
+LOCAL_URL = f'http://127.0.0.1:{PORT}/'
+BUILD_ID = 'songcut-font-studio-v7'
+
+
+def read_local_status(path):
+    try:
+        with urlopen(LOCAL_URL + path, timeout=1) as response:
+            result = json.load(response)
+        return result if isinstance(result, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def is_pilot():
-    try:
-        with urlopen(URL + 'font-extension-info.json', timeout=1) as response:
-            return json.load(response).get('id') == 'songcut-font-studio-v3'
-    except (OSError, ValueError):
-        return False
+    status = read_local_status('api/status')
+    required = {'studioBuild': BUILD_ID, 'waveformDetail': 1, 'fontSizeEngine': 1,
+                'orderedClipEngine': 1, 'hydrogenLyricLayout': 2}
+    return all(status.get(key) == version for key, version in required.items())
 
 
 def main():
@@ -27,7 +37,10 @@ def main():
         return
     with socket.socket() as sock:
         if sock.connect_ex(('127.0.0.1', PORT)) == 0:
-            raise RuntimeError('8771 端口已被其他程序占用。请先关闭占用程序，再打开字体扩展版。稳定版仍可正常使用。')
+            identity = read_local_status('font-extension-info.json').get('id', '')
+            if isinstance(identity, str) and identity.startswith('songcut-font-studio-v'):
+                raise RuntimeError('8771 仍在运行旧后台。请先保存项目，在旧页面右上角关闭制作台，再双击启动字体扩展版。')
+            raise RuntimeError('8771 端口已被其他程序占用。请关闭占用程序后再启动字体扩展版。')
     logs = ROOT / 'logs'
     logs.mkdir(exist_ok=True)
     with (logs / 'server.log').open('ab') as log:

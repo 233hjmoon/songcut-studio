@@ -5,12 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台 · 多字体开发版</title>
-  <link rel="stylesheet" href="styles.css?v=pendant1">
+  <link rel="stylesheet" href="styles.css?v=type-size1">
+  <link rel="stylesheet" href="studio-swiss.css?v=2">
+  <link rel="stylesheet" href="clip-panel.css?v=wave-edit1">
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar workbench-header">
+    <div class="workbench-bar">
     <div class="brand"><span class="brand-mark">◉</span><div><strong>歌切制作台</strong><small>LYRIC VIDEO STUDIO</small></div></div>
-    <div class="top-actions">
+      <nav class="workspace-switch" aria-label="制作台界面">
+        <button id="workspace-studio-tab" class="button" type="button" aria-controls="workspace-studio" aria-pressed="true">歌切制作</button>
+        <button id="workspace-clip-tab" class="button" type="button" aria-controls="workspace-clip" aria-pressed="false">录播剪辑</button>
+      </nav>
+      <button id="shutdown-studio" class="button shutdown" type="button">关闭制作台</button>
+    </div>
+    <div id="workspace-studio-actions" class="top-actions workbench-controls">
       <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option></select></label>
       <label class="button ghost" for="project-import">导入 JSON</label>
       <input id="project-import" type="file" accept=".json,application/json" hidden>
@@ -19,7 +28,6 @@
       <button id="export-png" class="button ghost" type="button">导出当前画面</button>
       <label class="export-mode">导出方式<select id="export-mode" aria-label="视频导出方式"><option value="video-direct">视频直合 60 帧</option><option value="direct" selected>直接合成 30 帧</option><option value="record">实时录制</option></select></label>
       <button id="export-video" class="button primary" type="button">导出视频</button>
-      <button id="shutdown-studio" class="button shutdown" type="button">关闭制作台</button>
     </div>
   </header>
 
@@ -27,10 +35,19 @@
     <div class="shutdown-card"><span class="eyebrow">STUDIO CLOSED</span><h1>制作台已关闭</h1><p>本机服务和正在进行的合成已停止。要继续使用，请重新双击“启动字体扩展版.bat”，然后刷新页面。</p></div>
   </div>
 
-  <main class="workspace">
+  <main id="workspace-studio" class="workspace workbench-view" aria-label="歌切制作">
+    <header class="studio-intro">
+      <h1>歌切制作</h1>
+      <span id="save-state" class="save-state">本地草稿</span>
+    </header>
     <section class="preview-column" aria-label="视频预览">
-      <div class="section-heading"><div><span class="eyebrow">LIVE CANVAS / 16:9</span><h1>实时预览</h1></div><span id="save-state" class="save-state">本地草稿</span></div>
-      <div class="layout-toolbar"><span>选中元素 · 拖动位置 · 右下角等比缩放</span><button id="layout-edit" class="button ghost" type="button" aria-pressed="false">编辑排版</button></div>
+      <div class="section-heading">
+        <h2>实时预览</h2>
+        <div class="layout-toolbar studio-preview-tools">
+          <span class="studio-dimensions">1920 × 1080 / 16:9</span>
+          <button id="layout-edit" class="button ghost" type="button" aria-pressed="false">编辑排版</button>
+        </div>
+      </div>
       <div class="canvas-frame"><div class="canvas-stage"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg><svg id="pendant-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="挂件拖动区域"></svg></div></div>
       <div class="transport">
         <button id="prev-line" type="button" title="上一句" aria-label="上一句">⟵</button>
@@ -46,61 +63,10 @@
     </section>
 
     <aside class="editor" aria-label="内容编辑">
-      <div class="editor-header"><span class="eyebrow">CONTENT</span><h2>内容编排</h2><p>导入歌曲，给歌词逐句打点，预览并导出。</p></div>
-
-      <section class="editor-section layout-section" aria-label="自由排版">
-        <div class="editor-section-title"><span class="number">L</span><h3>自由排版</h3></div>
-        <p id="layout-unavailable" class="field-note hidden">选择“流光播放器”“黑胶歌词”或“氢音播放器”即可编辑排版。</p>
-        <div id="layout-panel">
-          <label class="layout-select-label" for="layout-group">当前元素<select id="layout-group" aria-label="排版元素"></select></label>
-          <label class="layout-visible-label"><input id="layout-visible" type="checkbox" checked>在画面中显示</label>
-          <div class="layout-values">
-            <label>左右偏移 <small>px</small><input id="layout-x" type="number" min="-1920" max="1920" step="0.1" value="0"></label>
-            <label>上下偏移 <small>px</small><input id="layout-y" type="number" min="-1080" max="1080" step="0.1" value="0"></label>
-            <label>等比缩放 <small>%</small><input id="layout-scale" type="number" min="25" max="200" step="0.1" value="100"></label>
-          </div>
-          <div class="layout-reset-actions"><button id="layout-reset-one" class="button ghost" type="button">恢复当前元素</button><button id="layout-reset-theme" class="button ghost" type="button">恢复本主题排版</button></div>
-          <div class="layout-presets">
-            <label class="layout-select-label">预设名称<input id="preset-name" maxlength="60" autocomplete="off" placeholder="例如：常用歌词布局"></label>
-            <button id="preset-save" class="button ghost" type="button">保存当前布局</button>
-            <label class="layout-select-label">本主题的预设<select id="preset-list" aria-label="布局预设"></select></label>
-            <div class="layout-reset-actions"><button id="preset-apply" class="button ghost" type="button">应用预设</button><button id="preset-delete" class="button ghost" type="button">删除预设</button></div>
-            <div class="layout-reset-actions"><button id="preset-export" class="button ghost" type="button">导出所有预设</button><label class="button ghost" for="preset-import">导入预设</label><input id="preset-import" type="file" accept=".json,application/json" hidden></div>
-            <p id="preset-status" class="field-note" role="status" aria-live="polite"></p>
-          </div>
-          <p class="field-note">点击预览上方“编辑排版”后可拖动；点击“完成排版”后可调整封面内部画面。隐藏元素可从列表重新显示。每个主题单独保存，也会写入项目 JSON。</p>
-        </div>
-      </section>
-
-      <section class="editor-section pendant-section" aria-label="画面挂件">
-        <div class="editor-section-title"><span class="number">✦</span><h3>画面挂件</h3></div>
-        <p class="field-note">图片、GIF 或视频可作为画面挂件；各主题独立保存。项目 JSON 会包含挂件素材，文件可能较大。</p>
-        <label class="button ghost" for="pendant-file">＋ 添加挂件</label>
-        <input id="pendant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime" multiple hidden>
-        <button id="pendant-edit" class="button ghost" type="button" aria-pressed="false">编辑挂件位置</button>
-        <label class="layout-select-label">选择挂件<select id="pendant-select" aria-label="选择挂件"></select></label>
-        <div id="pendant-fields" hidden>
-          <div class="layout-values">
-            <label>中心 X<input id="pendant-x" type="number" step="1"></label>
-            <label>中心 Y<input id="pendant-y" type="number" step="1"></label>
-            <label>宽度<input id="pendant-width" type="number" min="1" step="1"></label>
-            <label>高度<input id="pendant-height" type="number" min="1" step="1"></label>
-            <label>旋转角度<input id="pendant-angle" type="number" step="1"></label>
-            <label>开始时间（秒）<input id="pendant-start" type="number" min="0" step="0.01"></label>
-            <label>结束时间（秒）<input id="pendant-end" type="number" min="0" step="0.01" placeholder="留空为全程"></label>
-          </div>
-          <label class="layout-select-label">显示层级<select id="pendant-layer"></select></label>
-          <label class="layout-visible-label"><input id="pendant-visible" type="checkbox">显示挂件</label>
-          <label class="layout-visible-label"><input id="pendant-squash" type="checkbox">节奏挤压动效</label>
-          <p class="field-note">开启后挂件会随歌曲进度平滑压扁、变宽并恢复；暂停时停住。</p>
-          <label class="layout-visible-label"><input id="pendant-muted" type="checkbox">静音（仅视频）</label>
-          <div class="layout-reset-actions"><button id="pendant-up" class="button ghost" type="button">上移一层</button><button id="pendant-down" class="button ghost" type="button">下移一层</button><button id="pendant-remove" class="button ghost" type="button">删除挂件</button></div>
-        </div>
-        <p id="pendant-status" class="field-note" role="status"></p>
-      </section>
+      <div class="editor-header"><h2>内容编排</h2></div>
 
       <section class="editor-section">
-        <div class="editor-section-title"><span class="number">01</span><h3>素材</h3></div>
+        <div class="editor-section-title"><h3>素材</h3></div>
         <div class="upload-grid">
           <label class="upload-box" for="media-input"><strong>＋ 导入音频</strong><small id="media-name">MP3、WAV 等格式</small></label>
           <input id="media-input" type="file" accept="audio/*" hidden>
@@ -174,7 +140,7 @@
       </section>
 
       <section class="editor-section">
-        <div class="editor-section-title"><span class="number">02</span><h3>歌曲信息</h3></div>
+        <div class="editor-section-title"><h3>歌曲信息</h3></div>
         <div class="fields two">
           <label>歌曲名<input id="song-title" autocomplete="off" placeholder="输入歌曲名"></label>
           <label>主播 / 歌手<input id="song-artist" autocomplete="off" placeholder="输入主播名"></label>
@@ -186,9 +152,60 @@
         <label class="full-field">歌曲简介<textarea id="song-description" rows="2" placeholder="可以写一句简短介绍"></textarea></label>
       </section>
 
+      <section class="editor-section layout-section" aria-label="自由排版">
+        <div class="editor-section-title"><h3>自由排版</h3></div>
+        <p id="layout-unavailable" class="field-note hidden">选择“流光播放器”“黑胶歌词”或“氢音播放器”即可编辑排版。</p>
+        <div id="layout-panel">
+          <label class="layout-select-label" for="layout-group">当前元素<select id="layout-group" aria-label="排版元素"></select></label>
+          <label class="layout-visible-label"><input id="layout-visible" type="checkbox" checked>在画面中显示</label>
+          <div class="layout-values">
+            <label>左右偏移 <small>px</small><input id="layout-x" type="number" min="-1920" max="1920" step="0.1" value="0"></label>
+            <label>上下偏移 <small>px</small><input id="layout-y" type="number" min="-1080" max="1080" step="0.1" value="0"></label>
+            <label>等比缩放 <small>%</small><input id="layout-scale" type="number" min="25" max="200" step="0.1" value="100"></label>
+          </div>
+          <div class="layout-reset-actions"><button id="layout-reset-one" class="button ghost" type="button">恢复当前元素</button><button id="layout-reset-theme" class="button ghost" type="button">恢复本主题排版</button></div>
+          <div class="layout-presets">
+            <label class="layout-select-label">预设名称<input id="preset-name" maxlength="60" autocomplete="off" placeholder="例如：常用歌词布局"></label>
+            <button id="preset-save" class="button ghost" type="button">保存当前布局</button>
+            <label class="layout-select-label">本主题的预设<select id="preset-list" aria-label="布局预设"></select></label>
+            <div class="layout-reset-actions"><button id="preset-apply" class="button ghost" type="button">应用预设</button><button id="preset-delete" class="button ghost" type="button">删除预设</button></div>
+            <div class="layout-reset-actions"><button id="preset-export" class="button ghost" type="button">导出所有预设</button><label class="button ghost" for="preset-import">导入预设</label><input id="preset-import" type="file" accept=".json,application/json" hidden></div>
+            <p id="preset-status" class="field-note" role="status" aria-live="polite"></p>
+          </div>
+          <p class="field-note">点击预览上方“编辑排版”后可拖动；点击“完成排版”后可调整封面内部画面。隐藏元素可从列表重新显示。每个主题单独保存，也会写入项目 JSON。</p>
+        </div>
+      </section>
+
+      <section class="editor-section pendant-section" aria-label="画面挂件">
+        <div class="editor-section-title"><h3>画面挂件</h3></div>
+        <p class="field-note">图片、GIF 或视频可作为画面挂件；各主题独立保存。项目 JSON 会包含挂件素材，文件可能较大。</p>
+        <label class="button ghost" for="pendant-file">＋ 添加挂件</label>
+        <input id="pendant-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/ogg,video/quicktime" multiple hidden>
+        <button id="pendant-edit" class="button ghost" type="button" aria-pressed="false">编辑挂件位置</button>
+        <label class="layout-select-label">选择挂件<select id="pendant-select" aria-label="选择挂件"></select></label>
+        <div id="pendant-fields" hidden>
+          <div class="layout-values">
+            <label>中心 X<input id="pendant-x" type="number" step="1"></label>
+            <label>中心 Y<input id="pendant-y" type="number" step="1"></label>
+            <label>宽度<input id="pendant-width" type="number" min="1" step="1"></label>
+            <label>高度<input id="pendant-height" type="number" min="1" step="1"></label>
+            <label>旋转角度<input id="pendant-angle" type="number" step="1"></label>
+            <label>开始时间（秒）<input id="pendant-start" type="number" min="0" step="0.01"></label>
+            <label>结束时间（秒）<input id="pendant-end" type="number" min="0" step="0.01" placeholder="留空为全程"></label>
+          </div>
+          <label class="layout-select-label">显示层级<select id="pendant-layer"></select></label>
+          <label class="layout-visible-label"><input id="pendant-visible" type="checkbox">显示挂件</label>
+          <label class="layout-visible-label"><input id="pendant-squash" type="checkbox">节奏挤压动效</label>
+          <p class="field-note">开启后挂件会随歌曲进度平滑压扁、变宽并恢复；暂停时停住。</p>
+          <label class="layout-visible-label"><input id="pendant-muted" type="checkbox">静音（仅视频）</label>
+          <div class="layout-reset-actions"><button id="pendant-up" class="button ghost" type="button">上移一层</button><button id="pendant-down" class="button ghost" type="button">下移一层</button><button id="pendant-remove" class="button ghost" type="button">删除挂件</button></div>
+        </div>
+        <p id="pendant-status" class="field-note" role="status"></p>
+      </section>
+
       <details id="studio-font-panel" class="editor-section studio-font-panel">
         <summary>成片字体</summary>
-        <p class="field-note">导入字体后，可为当前主题的各项文字单独选择。字体保存在本机浏览器。</p>
+        <p class="field-note">各项文字可分别选择字体、调整字号。100% 为主题原始大小。</p>
         <label class="button ghost" for="font-files">导入 TTF / OTF</label>
         <input id="font-files" type="file" accept=".ttf,.otf" multiple hidden>
         <div id="font-roles" class="fields two"></div>
@@ -196,7 +213,7 @@
       </details>
 
       <section class="editor-section lyrics-section">
-        <div class="editor-section-title"><span class="number">03</span><h3>歌词时间线</h3><span id="line-count" class="count">0 行</span></div>
+        <div class="editor-section-title"><h3>歌词时间线</h3><span id="line-count" class="count">0 行</span></div>
         <p class="field-note">每行写一个出现时间。播放时点“取当前时间”即可快速打点。</p>
         <div class="lyric-display-control">
           <span>预览与导出样式</span>
@@ -231,6 +248,145 @@
     </aside>
   </main>
 
+  <main id="workspace-clip" class="clip-workspace workbench-view" aria-labelledby="clip-heading" hidden>
+    <div class="clip-sheet clip-grid">
+      <section class="clip-monitor" aria-labelledby="clip-heading">
+        <h1 id="clip-heading">录播剪辑</h1>
+        <div class="clip-viewer">
+          <div id="clip-empty" class="clip-empty">
+            <span aria-hidden="true" class="clip-empty-mark"></span>
+            <p>选择录播后即可预览</p>
+          </div>
+          <video id="clip-video" controls playsinline preload="metadata" aria-label="原始录播预览" hidden></video>
+        </div>
+        <div class="clip-source">
+          <div class="clip-source-meta">
+            <span class="clip-label">源视频</span>
+            <strong id="clip-filename">尚未选择视频</strong>
+          </div>
+          <div class="clip-source-buttons">
+            <label class="clip-button clip-file-picker">
+              选择录播 <span aria-hidden="true">↗</span>
+              <input id="clip-file" type="file" accept="video/*,.mp4,.mkv,.mov,.webm" aria-label="选择录播">
+            </label>
+            <button id="clip-close" class="clip-button clip-clear" type="button">清空录播</button>
+          </div>
+        </div>
+      </section>
+      <div class="clip-audio-desk">
+        <section class="clip-preview" aria-labelledby="clip-audio-heading">
+          <div class="clip-timeline">
+            <div class="clip-times">
+              <h2 id="clip-audio-heading">音频时间轴</h2>
+              <span class="clip-counter"><span id="clip-clock">00:00.000</span><span aria-hidden="true"> / </span><span id="clip-total">00:00.000</span></span>
+            </div>
+            <div id="clip-rail" title="拖动视窗平移，拖动两端缩放；右键框选放大">
+              <canvas id="clip-overview" aria-hidden="true"></canvas><i id="clip-overview-window" aria-hidden="true"></i>
+              <i id="clip-zoom-box" hidden aria-hidden="true"></i><div id="clip-cuts-overlay" aria-hidden="true"></div>
+              <input id="clip-seek" type="range" min="0" max="0" step="0.001" value="0" aria-label="移动录播播放头" disabled>
+            </div>
+          </div>
+          <div class="clip-drag-toolbar" role="group" aria-label="拖动选取方式">
+            <button id="clip-drag-range" class="clip-button" type="button" aria-pressed="true">拖动选段</button>
+            <button id="clip-drag-cut" class="clip-button" type="button" aria-pressed="false">拖动标记删除</button>
+            <button type="button" class="clip-button" id="clip-zoom-range">放大到选段</button>
+            <button type="button" class="clip-button" id="clip-zoom-full">查看全场</button>
+            <span class="clip-drag-help">滚轮缩放 · Shift 滚轮平移 · 空格试听</span>
+          </div>
+          <div id="clip-ruler" title="单击或拖动定位，右键框选放大，中键平移" aria-label="当前时间刻度"><div id="clip-ticks" aria-hidden="true"></div>
+            <button id="clip-edge-left" type="button" title="拖动调整起点，方向键微调" aria-label="调整选段起点">[</button>
+            <button id="clip-edge-right" type="button" title="拖动调整终点，方向键微调" aria-label="调整选段终点">]</button>
+          </div>
+          <div class="clip-waveforms" aria-label="音频波形">
+            <div id="clip-wave-source" class="clip-wave-row">
+              <div class="clip-wave-label"><strong>录播原声</strong><small>等待读取录播</small><button id="clip-edit-source" class="clip-button" type="button" title="选择录播区间后编辑原声及画面" disabled>编辑选段音画</button></div>
+              <div class="clip-wave-plot clip-range-track" data-track="source">
+                <canvas aria-hidden="true"></canvas>
+                <span class="clip-wave-head" aria-hidden="true"></span>
+                <input type="range" min="0" max="0" step="0.001" value="0" aria-label="在录播原声波形上定位" disabled>
+              </div>
+            </div>
+            <div id="clip-wave-accompaniment" class="clip-wave-row">
+              <div class="clip-wave-label"><strong>伴奏</strong><small>未选择伴奏</small>              <div class="clip-audio-buttons">
+                <label class="clip-button clip-audio-picker">
+                  选择伴奏
+                  <input id="clip-accompaniment" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg" aria-label="选择歌曲伴奏">
+                </label>
+                <button id="clip-edit-wave" class="clip-button" type="button" disabled>编辑伴奏波形</button>
+                <button id="clip-move-audio" class="clip-button" type="button" aria-pressed="false" title="在伴奏波形上左右拖动，方向键微调" disabled>移动伴奏</button>
+                <button id="clip-align-audio" class="clip-button" type="button" title="将伴奏开头放到选段内的播放头位置" disabled>起点对齐播放头</button>
+                <button id="clip-remove-accompaniment" class="clip-button clip-clear" type="button" disabled>移除伴奏</button>
+              </div>
+</div>
+              <div class="clip-block-lane"><button id="clip-audio-block" type="button" title="拖动伴奏对齐，方向键微调" hidden></button></div>
+              <div class="clip-wave-plot clip-range-track" data-track="accompaniment" tabindex="-1">
+                <canvas aria-hidden="true"></canvas>
+                <span class="clip-wave-head" aria-hidden="true"></span>
+                <input type="range" min="0" max="0" step="0.001" value="0" aria-label="在伴奏波形上定位" disabled>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="clip-editor" aria-labelledby="clip-editor-heading">
+          <h2 id="clip-editor-heading">剪辑范围</h2>
+          <div class="clip-points">
+            <div class="clip-point">
+              <label for="clip-start">起点</label>
+              <input id="clip-start" inputmode="decimal" value="00:00.000" autocomplete="off" disabled>
+              <button id="clip-set-start" class="clip-button" type="button" aria-label="将播放头设为起点" disabled>取播放头</button>
+            </div>
+            <div class="clip-point">
+              <label for="clip-end">终点</label>
+              <input id="clip-end" inputmode="decimal" value="00:00.000" autocomplete="off" disabled>
+              <button id="clip-set-end" class="clip-button" type="button" aria-label="将播放头设为终点" disabled>取播放头</button>
+            </div>
+          </div>
+          <div class="clip-actions">
+            <button id="clip-play" aria-keyshortcuts="Space" title="空格试听或暂停选段" class="clip-button" type="button" disabled>试听选段</button>
+            <button id="clip-loop" class="clip-button" type="button" aria-pressed="false">循环试听</button>
+            <button id="clip-send" class="clip-button clip-primary" type="button" disabled>送入制作台</button>
+          </div>
+          <details id="clip-precision" class="clip-precision">
+            <summary>精剪</summary>
+            <div class="clip-precision-section">
+              <h3>删除中间片段</h3>
+              <div class="clip-cut-fields">
+                <label for="clip-cut-start">删除起点</label>
+                <input id="clip-cut-start" inputmode="decimal" autocomplete="off" placeholder="00:00.000" disabled>
+                <button id="clip-mark-cut-start" class="clip-button" type="button" aria-label="用播放头设置删除起点" disabled>取播放头</button>
+                <label for="clip-cut-end">删除终点</label>
+                <input id="clip-cut-end" inputmode="decimal" autocomplete="off" placeholder="00:00.000" disabled>
+                <button id="clip-mark-cut-end" class="clip-button" type="button" aria-label="用播放头设置删除终点" disabled>取播放头</button>
+              </div>
+              <button id="clip-add-cut" class="clip-button" type="button" disabled>删除该区间</button>
+              <ul id="clip-cut-list" aria-label="已删除区间" hidden></ul>
+              <p class="clip-precision-note">使用录播的原始时间码。删除后，前后的画面会接在一起。</p>
+            </div>
+            <div class="clip-precision-section">
+              <h3>替换伴奏</h3>
+              <p id="clip-accompaniment-name" class="clip-precision-note">未选择伴奏</p>
+              <label class="clip-audio-start" for="clip-accompaniment-start">
+                <span>伴奏起点（负值延后）</span>
+                <input id="clip-accompaniment-start" inputmode="decimal" value="00:00.000" autocomplete="off" disabled>
+              </label>
+              <p class="clip-precision-note">导入后替换整段原声。伴奏较短时，剩余部分为静音。</p>
+              <audio id="clip-accompaniment-player" preload="metadata" hidden></audio>
+            </div>
+          </details>
+          <div class="clip-length">
+            <span class="clip-label">片段时长</span>
+            <strong id="clip-length">–</strong>
+          </div>
+          <div class="clip-feedback">
+            <progress id="clip-progress" max="1" value="0" aria-label="剪辑进度" hidden></progress>
+            <p id="clip-status" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
   <script src="lyric-parser.js?v=20261031-timefix2"></script>
@@ -238,7 +394,7 @@
   <script src="export-timeline.js"></script>
   <script src="recording-export.js"></script>
   <script src="vinyl-theme.js?v=merge1"></script>
-  <script src="hydrogen-theme.js?v=fonts1"></script>
+  <script src="hydrogen-theme.js?v=lyric-spacing2"></script>
   <script src="center-record.js?v=fonts1"></script>
   <script src="flow-text-cache.js?v=2"></script>
   <script src="layout-presets.js?v=1"></script>
@@ -248,7 +404,12 @@
   <script src="pendants.js?v=squash2"></script>
   <script src="pendant-storage.js?v=1"></script>
   <script src="pendant-manager.js?v=squash2"></script>
-  <script src="studio-fonts.js?v=1"></script>
-  <script src="app.js?v=fonts2"></script>
+  <script src="studio-fonts.js?v=type-size1"></script>
+  <script src="clip-waveform.js?v=source1"></script>
+  <script src="clip-range-drag.js?v=4"></script>
+  <script src="clip-audio-segments.js"></script>
+  <script src="clip-wave-edit.js?v=source1"></script>
+  <script src="clip-panel.js?v=source1"></script>
+  <script src="app.js?v=type-size1"></script>
 </body>
 </html>

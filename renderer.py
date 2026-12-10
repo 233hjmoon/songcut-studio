@@ -219,7 +219,7 @@ class FrameRenderer:
             image,self._vinyl_art = center_record.make_base(self.project,self.use_video,artwork,self.external_vinyl_art,font)
             return image
         if self.project.get("theme") == "hydrogen-player":
-            self._hydrogen_rows = hydrogen_theme.prepare_lyrics(self.lyrics, parse_time, font)
+            self._hydrogen_rows = hydrogen_theme.prepare_lyrics(self.lyrics, parse_time, font, self.custom_fonts)
             artwork = cover_image(self.project.get("coverData", ""), self.project.get("coverTransform")) or self._placeholder("hydrogen-player")
             return hydrogen_theme.make_base(self.project, self.duration, self.use_video, artwork, font)
         if self.project.get("theme") == "vinyl-player":
@@ -404,7 +404,7 @@ class FrameRenderer:
             return center_record.draw_frame(image,self._vinyl_art,self.project,self.lyrics,seconds,self.duration,
                                             self.external_vinyl_art,self.use_video,font,parse_time)
         if self.project.get("theme") == "hydrogen-player":
-            return hydrogen_theme.draw_frame(image, self._hydrogen_rows, self.project, seconds, self.duration, font, format_time)
+            return hydrogen_theme.draw_frame(image, self._hydrogen_rows, self.project, seconds, self.duration, font, format_time, self.custom_fonts)
         draw = ImageDraw.Draw(image)
         if self.project.get("theme") == "vinyl-player":
             if not self.use_video and not self.external_vinyl_art:

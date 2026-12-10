@@ -2,7 +2,7 @@ from urllib.request import Request, urlopen
 import json
 try:
     with urlopen("http://127.0.0.1:8771/font-extension-info.json",timeout=3) as response:
-        if json.load(response).get("id") != "songcut-font-studio-v3":
+        if json.load(response).get("id") != "songcut-font-studio-v7":
             raise ValueError("不同的服务正在使用端口")
     request=Request("http://127.0.0.1:8771/api/shutdown",data=b"",headers={"Origin":"http://localhost:8771"},method="POST")
     with urlopen(request,timeout=5) as response:

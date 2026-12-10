@@ -87,6 +87,7 @@
       layouts: layout.normalizeLayouts(),
       pendants: {},
       fonts: {},
+      fontSizes: {},
       title: "",
       artist: "",
       album: "歌回切片 / SIDE A",
@@ -118,6 +119,7 @@
     // Old saved projects without a theme were created with the paper theme.
     if (value.theme == null) base.theme = "paper";
     base.fonts = studioFonts.normalize(value.fonts);
+    base.fontSizes = studioFonts.normalizeSizes(value.fontSizes);
     base.layouts = layout.normalizeLayouts(value.layouts);
     base.pendants = window.SongcutPendants.normalizeCollections(value.pendants);
     for (const key of ["title", "artist", "album", "tags", "footer", "description", "coverData", "flowBackgroundName", "vinylMotionName"]) {
@@ -297,7 +299,6 @@
     el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
     el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
     document.querySelector('meta[name="theme-color"]').content = hydrogen ? "#202c38" : player ? "#281e27" : rainy || vinyl ? "#193654" : "#e9e6dd";
-    el["export-status"].style.color = hydrogen ? "#c4ced5" : player ? "#e0d3d4" : rainy || vinyl ? "#b7d0e8" : "#4b5f60";
     updateHydrogenControls();
     updateVinylBackgroundControls();
     updateVisualControls();
@@ -533,7 +534,7 @@
 
   function status(message, error = false) {
     el["export-status"].textContent = message;
-    el["export-status"].style.color = error ? "#e58f82" : (["hydrogen-player", "center-record"].includes(project.theme) ? "#c4ced5" : project.theme === "flow-player" ? "#e0d3d4" : ["rainy-night", "vinyl-player"].includes(project.theme) ? "#b7d0e8" : "#4b5f60");
+    el["export-status"].classList.toggle("error", error);
   }
 
   function saveDraft() {
@@ -1157,6 +1158,9 @@
       const availability = await exportApi("/api/status", { signal: state.controller.signal });
       if (!availability.available) throw new Error("本机找不到 FFmpeg，无法合成 MP4。请从启动脚本打开制作台。");
       const fontIds = studioFonts.usedIds(project, project.theme);
+      if (studioFonts.rolesFor(project.theme).some(role => project.fontSizes[role]) && !availability.fontSizeEngine) {
+        throw new Error("请保存项目并重启 8771 开发版，让合成服务加载自定义字号。");
+      }
       if (fontIds.length && availability.fontExportEngine !== 1) {
         throw new Error("请保存项目，关闭并重新启动多字体开发版后再导出。");
       }
@@ -1267,7 +1271,7 @@
   }
 
   async function closeStudio() {
-    if (!window.confirm("关闭制作台会停止本机服务和正在进行的合成。下次使用需要重新双击“启动制作台.bat”。确定关闭吗？")) return;
+    if (!window.confirm("关闭制作台会停止本机服务和正在进行的剪辑或合成。下次使用需要重新双击“启动字体扩展版.bat”。确定关闭吗？")) return;
     clearTimeout(saveTimer);
     if (!(await persistDraft()) && !window.confirm("草稿无法自动保存。建议先保存 JSON。仍要关闭制作台吗？")) {
       status("已取消关闭。请先保存 JSON。", true);
@@ -1279,6 +1283,7 @@
     try {
       await exportApi("/api/shutdown", { method: "POST" });
       if (mediaEl) mediaEl.pause();
+      document.getElementById("clip-video").pause();
       document.getElementById("shutdown-screen").classList.remove("hidden");
     } catch (error) {
       el["shutdown-studio"].disabled = false;
@@ -2001,6 +2006,55 @@
     };
     el["media-input"].addEventListener("change", () => importMedia(el["media-input"].files?.[0], "audio"));
     el["video-input"].addEventListener("change", () => importMedia(el["video-input"].files?.[0], "video"));
+    const clipView = document.getElementById("workspace-clip");
+    const studioView = document.getElementById("workspace-studio");
+    const studioActions = document.getElementById("workspace-studio-actions");
+    const studioTab = document.getElementById("workspace-studio-tab");
+    const clipTab = document.getElementById("workspace-clip-tab");
+    const header = document.querySelector(".workbench-header");
+    const updateHeaderHeight = () => document.documentElement.style.setProperty("--workbench-height", header.offsetHeight + "px");
+    new ResizeObserver(updateHeaderHeight).observe(header);
+
+    let view = "studio";
+    const scrollPositions = { studio: 0, clip: 0 };
+    function showWorkbench(next, resetScroll = false) {
+      if (view === next) return;
+      scrollPositions[view] = window.scrollY;
+      view = next;
+      const studioActive = next === "studio";
+      studioView.hidden = studioActions.hidden = !studioActive;
+      clipView.hidden = studioActive;
+      studioTab.setAttribute("aria-pressed", String(studioActive));
+      clipTab.setAttribute("aria-pressed", String(!studioActive));
+      if (studioActive) {
+        clipPanel.pause();
+        drawPreview();
+      } else {
+        mediaEl?.pause();
+      }
+      updateHeaderHeight();
+      (studioActive ? studioTab : clipTab).focus({ preventScroll: true });
+      window.scrollTo(0, resetScroll ? 0 : scrollPositions[next]);
+    }
+
+    const clipPanel = window.SongcutClipPanel.attach({
+      api: exportApi,
+      onBusyChange: busy => { studioTab.disabled = busy; },
+      onImport: file => {
+        importMedia(file, "video");
+        studioTab.disabled = false;
+        showWorkbench("studio", true);
+      },
+      isLocked: () => Boolean(exportState),
+      confirmImport: () => {
+        if (!mediaFile && !project.lyrics.length) return true;
+        const prompt = mediaFile ? "送入选段会替换制作台当前的音视频素材。" : "选段将作为制作台的音视频素材。";
+        const lyricsNote = project.lyrics.length ? "现有歌词会保留，请按选段重新对轴。" : "";
+        return window.confirm(prompt + lyricsNote + "继续送入？");
+      }
+    });
+    studioTab.addEventListener("click", () => showWorkbench("studio"));
+    clipTab.addEventListener("click", () => showWorkbench("clip"));
     [audio, video].forEach(element => {
       element.addEventListener("loadedmetadata", () => {
         if (element !== mediaEl) return;

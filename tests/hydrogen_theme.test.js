@@ -2,6 +2,12 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 let theme;
 try { theme = require('../hydrogen-theme.js'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+test('150% 双行歌词和翻译各自预留行高', () => {
+  const rows = theme.prepareLyrics([{time:0,text:'第一句\n第二句',translation:'翻译'}],
+    Number, s=>s.length*42, s=>s.length*27, {lyric:150,translation:150});
+  assert.equal(rows[0].mainStep,51);
+  assert.equal(rows[0].height,24+Math.ceil((2*51+36)*1.08));
+});
 const available = () => assert.ok(theme, '氢音主题尚未实现');
 const pixels = rgb => new Uint8ClampedArray([...rgb, 255, ...rgb, 255]);
 

@@ -58,10 +58,13 @@ def _event(events: list[str], start_cs: int, end_cs: int, text: str, layer: int 
 
 
 def _label(events: list[str], start_cs: int, end_cs: int, value: str, x: int, y: int,
-           size: int, color, alpha: float = 1, *, bold: bool = False, font_name: str = "Microsoft YaHei",
+           size: int, color, alpha: float = 1, *, bold: bool = False, font_name: str = "Microsoft YaHei", fonts=None, role=None,
            alignment: int = 7, layer: int = 2, blur: float = 0, clip=None, scale: float = 1) -> None:
     if not value or alpha <= 0:
         return
+    if fonts and role:
+        size = fonts.size(role, size)
+        font_name = fonts.ass(role, font_name)
     inverse_alpha = round((1 - min(1, max(0, alpha))) * 255)
     tags = (f"\\an{alignment}\\pos({x},{y})\\fn{font_name}\\fs{size}"
             f"\\b{1 if bold else 0}\\c{_ass_color(color)}\\alpha&H{inverse_alpha:02X}&")
@@ -119,22 +122,22 @@ def _add_progress(events: list[str], duration_cs: int, duration: float, theme: s
         end_cs = min(duration_cs, (second + 1) * 100)
         if theme == "flow-player":
             _label(events, start_cs, end_cs, format_time(second), 96, 780, 18, colors["muted"],
-                   font_name=fonts.ass("time", "Consolas"), layer=3)
+                   fonts=fonts, role="time", font_name="Consolas", layer=3)
             _label(events, start_cs, end_cs, "−" + format_time(duration - second),
-                   654, 780, 18, colors["muted"], font_name=fonts.ass("time", "Consolas"), alignment=9, layer=3)
+                   654, 780, 18, colors["muted"], fonts=fonts, role="time", font_name="Consolas", alignment=9, layer=3)
         elif theme == "vinyl-player":
             _label(events, start_cs, end_cs, format_time(second), 110, 902, 20, colors["muted"],
-                   font_name=fonts.ass("time", "Consolas"), layer=3)
+                   fonts=fonts, role="time", font_name="Consolas", layer=3)
             _label(events, start_cs, end_cs, format_time(duration), 1810, 902, 20, colors["muted"],
-                   font_name=fonts.ass("time", "Consolas"), alignment=9, layer=3)
+                   fonts=fonts, role="time", font_name="Consolas", alignment=9, layer=3)
         elif theme == "hydrogen-player":
             _label(events, start_cs, end_cs, format_time(second), 78, 693, 21, colors["progress"],
-                   font_name=fonts.ass("time", "Consolas"), layer=3, bold=True)
+                   fonts=fonts, role="time", font_name="Consolas", layer=3, bold=True)
             _label(events, start_cs, end_cs, format_time(duration), 498, 693, 21, colors["progress"],
-                   font_name=fonts.ass("time", "Consolas"), alignment=9, layer=3, bold=True)
+                   fonts=fonts, role="time", font_name="Consolas", alignment=9, layer=3, bold=True)
         else:
             _label(events, start_cs, end_cs, format_time(second) + " / " + format_time(duration),
-                   284, 1007, 22, colors["muted"], font_name=fonts.ass("time", "Consolas"), layer=3)
+                   284, 1007, 22, colors["muted"], fonts=fonts, role="time", font_name="Consolas", layer=3)
 
 
 def _add_paper_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: list[dict],
@@ -164,15 +167,15 @@ def _add_paper_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: lis
         opacity = fade * (active_progress if active else 1.0)
         _label(events, start_cs, end_cs, format_time(times[index]), 850, y - 22, 21,
                colors["active_time"] if active else colors["idle_time"], opacity,
-               font_name=fonts.ass("time", "Consolas"))
+               fonts=fonts, role="time", font_name="Consolas")
         content = line.get("text") or "（空白歌词）"
         chosen_font = fonts.pil("lyric", "sans_bold" if active else "sans", 30)
         _label(events, start_cs, end_cs, fit_text(content, chosen_font, 750), 1000, y - 28, 30,
-               colors["active_text"] if active else colors["idle_text"], opacity, bold=active, font_name=fonts.ass("lyric"))
+               colors["active_text"] if active else colors["idle_text"], opacity, bold=active, fonts=fonts, role="lyric")
         if line.get("translation"):
             _label(events, start_cs, end_cs,
                    fit_text(line["translation"], fonts.pil("translation", "serif", 20), 760), 1000, y + 9, 20,
-                   colors["active_translation"] if active else colors["idle_translation"], opacity, font_name=fonts.ass("translation"))
+                   colors["active_translation"] if active else colors["idle_translation"], opacity, fonts=fonts, role="translation")
         _rect(events, start_cs, end_cs, 842, y + 55, 968, 1, colors["lyric_line"], fade, layer=0)
 
 
@@ -196,12 +199,12 @@ def _add_player_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: li
         content = fit_text(line.get("text") or "（空白歌词）",
                            fonts.pil("lyric", "sans_bold" if active else "sans", size), 950)
         _label(events, start_cs, end_cs, content, 810, y - size, size,
-               colors["active_text"] if active else colors["idle_text"], opacity, bold=active, font_name=fonts.ass("lyric"),
+               colors["active_text"] if active else colors["idle_text"], opacity, bold=active, fonts=fonts, role="lyric",
                blur=0 if active else min(5, distance * 1.35))
         if line.get("translation"):
             translation = fit_text(line["translation"], fonts.pil("translation", "sans", 21 if active else 18), 950)
             _label(events, start_cs, end_cs, translation, 812, y + 14, 21 if active else 18,
-                   colors["active_translation"] if active else colors["idle_translation"], opacity, font_name=fonts.ass("translation"),
+                   colors["active_translation"] if active else colors["idle_translation"], opacity, fonts=fonts, role="translation",
                    blur=0 if active else min(5, distance * 1.35))
 
 
@@ -227,11 +230,11 @@ def _add_vinyl_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: lis
         content = fit_text(line.get("text") or "（空白歌词）",
                            fonts.pil("lyric", "sans_bold" if active else "sans", size), 650)
         _label(events, start_cs, end_cs, content, 1058, y - size,
-               size, colors["active_text"] if active else colors["idle_text"], alpha, bold=active, font_name=fonts.ass("lyric"))
+               size, colors["active_text"] if active else colors["idle_text"], alpha, bold=active, fonts=fonts, role="lyric")
         if line.get("translation"):
             translation = fit_text(line["translation"], fonts.pil("translation", "sans", 20), 650)
             _label(events, start_cs, end_cs, translation, 1060, y + 10, 20,
-                   colors["active_translation"] if active else colors["idle_translation"], alpha, font_name=fonts.ass("translation"))
+                   colors["active_translation"] if active else colors["idle_translation"], alpha, fonts=fonts, role="translation")
 
 
 def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling, palette, fonts):
@@ -253,13 +256,13 @@ def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling,
         def row_text(dark, text_clip, layer=2):
             for index, line in enumerate(row["main"]):
                 # libass sizes YaHei by its Windows line metrics (about 1.32 em).
-                y = round(top+10+(index*34-8)*row["scale"],2)
+                y = round(top+10+(index*row["main_step"]-8)*row["scale"],2)
                 _label(events, start_cs, end_cs, line, 602, y, 37,
-                       "#111820" if dark else palette["idle"], row["alpha"], bold=True, font_name=fonts.ass("lyric"), clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
+                       "#111820" if dark else palette["idle"], row["alpha"], bold=True, fonts=fonts, role="lyric", clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
             if row["translation"]:
-                y = round(top+10+(len(row["main"])*34-4)*row["scale"],2)
+                y = round(top+10+(len(row["main"])*row["main_step"]-4)*row["scale"],2)
                 _label(events, start_cs, end_cs, row["translation"], 602, y, 24,
-                       "#17202a" if dark else palette["sub"], row["alpha"], font_name=fonts.ass("translation"), clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
+                       "#17202a" if dark else palette["sub"], row["alpha"], fonts=fonts, role="translation", clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
 
         row_text(row["fill"] == 1,clip)
         if fill_width > 0 and row["fill"] < 1:
@@ -268,7 +271,7 @@ def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling,
 
 def write_ass(project: dict, duration: float, path: Path, *, only: str | None = None, contrast: list[float] | None = None, fonts=None) -> Path:
     """Write theme-matched timed lyrics and playback indicators as one ASS file."""
-    fonts = fonts or StudioFonts()
+    fonts = fonts or StudioFonts(sizes=project.get("fontSizes"))
     path = Path(path)
     duration_cs = max(1, round(duration * 100))
     theme = project.get("theme") if project.get("theme") in THEME_PALETTES else "paper"
@@ -292,13 +295,13 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
         if theme == "center-record":
             pass
         elif theme == "flow-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 810, 480, 34, colors["empty"], font_name=fonts.ass("lyric"))
+            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 810, 480, 34, colors["empty"], fonts=fonts, role="lyric")
         elif theme == "vinyl-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 527, 30, "#151c24" if contrast and contrast[0] >= .5 else colors["empty"], font_name=fonts.ass("lyric"))
+            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 527, 30, "#151c24" if contrast and contrast[0] >= .5 else colors["empty"], fonts=fonts, role="lyric")
         elif theme == "hydrogen-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", 602, 306, 37, colors["empty"], font_name=fonts.ass("lyric"))
+            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", 602, 306, 37, colors["empty"], fonts=fonts, role="lyric")
         else:
-            _label(events, 0, duration_cs, "歌词会按照时间出现在这里", 842, 250, 30, colors["empty"], font_name=fonts.ass("lyric"))
+            _label(events, 0, duration_cs, "歌词会按照时间出现在这里", 842, 250, 30, colors["empty"], fonts=fonts, role="lyric")
     else:
         boundaries = {0, duration_cs}
         if theme in ("flow-player", "vinyl-player") and contrast:
@@ -319,9 +322,9 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
                 for row in center_record.lyric_motion(lyrics,seconds,parse_time):
                     line=row["line"]
                     main=fit_text(line.get("text") or "（空白歌词）",fonts.pil("lyric", "sans", 31),1400)
-                    _label(events,start_cs,end_cs,main,960,round(854+row["offset"],2),41,"#ece3e5",row["alpha"],alignment=8,font_name=fonts.ass("lyric"))
+                    _label(events,start_cs,end_cs,main,960,round(854+row["offset"],2),41,"#ece3e5",row["alpha"],alignment=8,fonts=fonts, role="lyric")
                     sub=fit_text(line.get("translation",""),fonts.pil("translation", "sans", 20),1400)
-                    _label(events,start_cs,end_cs,sub,960,round(904+row["offset"],2),26,"#b8a9ae",row["alpha"],alignment=8,font_name=fonts.ass("translation"))
+                    _label(events,start_cs,end_cs,sub,960,round(904+row["offset"],2),26,"#b8a9ae",row["alpha"],alignment=8,fonts=fonts, role="translation")
             elif theme == "flow-player":
                 lyric_colors = colors
                 if contrast:
@@ -358,7 +361,7 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
 
 
 def ass_filter(filename: str, job: dict) -> str:
-    fonts_directory = ":fontsdir=fonts" if job.get("fonts") else ""
+    fonts_directory = ":fontsdir=fonts" if job.get("fonts") and job["fonts"].faces else ""
     return f"ass={filename}{fonts_directory}"
 
 
