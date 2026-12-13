@@ -3,7 +3,7 @@
 
   const STORAGE_KEY = "songcut-studio-project-v1";
   const layout = window.SongcutLayout;
-  layout.setSchema(await (await fetch("layout-schema.json?v=arm2")).json());
+  layout.setSchema(await (await fetch("layout-schema.json?v=liubai1")).json());
   let layoutUi = null;
   let pendantUi = null;
   const canvas = document.getElementById("preview");
@@ -85,6 +85,8 @@
     return {
       version: 1,
       layouts: layout.normalizeLayouts(),
+      rain: RainStudio.normalize(),
+      liubai: Liubai.normalize(),
       pendants: {},
       fonts: {},
       fontSizes: {},
@@ -118,6 +120,10 @@
     const value = input && typeof input === "object" ? input : {};
     // Old saved projects without a theme were created with the paper theme.
     if (value.theme == null) base.theme = "paper";
+    base.rain=RainStudio.normalize(value.rain);
+    base.rain.estimated=value.rain?.estimated===true;
+    base.rain.pending=typeof value.rain?.pending==="string"?value.rain.pending.slice(0,18000):"";
+    base.liubai = Liubai.normalize(value.liubai);
     base.fonts = studioFonts.normalize(value.fonts);
     base.fontSizes = studioFonts.normalizeSizes(value.fontSizes);
     base.layouts = layout.normalizeLayouts(value.layouts);
@@ -131,7 +137,7 @@
     if (Number.isFinite(vinylBlur)) base.vinylBackgroundBlur = Math.max(0, Math.min(30, vinylBlur));
     if (value.visualSource === "cover") base.visualSource = "cover";
     if (value.lyricDisplay === "scroll") base.lyricDisplay = "scroll";
-    if (["paper", "rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record"].includes(value.theme)) base.theme = value.theme;
+    if (["paper", "rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record","liubai","rain"].includes(value.theme)) base.theme = value.theme;
     Object.assign(base, hydrogenTheme.normalizeSettings(value));
     if (value.vinylBackgroundMode === "custom-image") base.vinylBackgroundMode = "custom-image";
     base.vinylBackgroundColors = vinylTheme.normalizeGradientColors(value.vinylBackgroundColors);
@@ -268,7 +274,130 @@
   let videoDrag = null;
   let videoFrameRequest = 0;
 
+  const rainPreview=RainStudio.create();
+  const byId=id=>document.getElementById(id);
+  const rainOn=()=>project.theme==="rain";
+  const hasRainWords=()=>project.lyrics.some(line=>line.text.trim());
+  const rainSignature=()=>project.lyrics.map(line=>line.time).join(';');
+  function rainEditor(){
+    const on=rainOn(),has=hasRainWords();
+    if(!on)return;
+    const pending=project.rain.pending===rainSignature()&&!!project.rain.pending;
+    const hint=!has?"当前为示意画面。先导入歌词，或载入示例试听。":
+      pending?"纯文本将在载入片段时按时长暂排，之后可逐句对轴。":
+      project.rain.estimated?"纯文本已按时长暂排，请试听并逐句对轴。":
+      mediaFile?"已载入片段，可直接播放并核对时间。":"歌词已就绪，下一步选择片段。";
+    const late=Number.isFinite(mediaEl?.duration)?project.lyrics.filter(l=>l.text.trim()&&parseTime(l.time)>=mediaEl.duration).length:0;
+    byId("rain-hint").textContent=late?late+" 句超出片段时长，请检查时间或整体对轴。":hint;
+    byId("rain-source").textContent=has?"导入视频只取声音，保留伞面画面。":"请先到「歌词」导入或填写原文。";
+    byId("rain-sample").hidden=has||!!mediaFile;
+    byId("rain-media").disabled=!has;
+    byId("rain-media").setAttribute("aria-disabled",String(!has));
+    for(const node of document.querySelectorAll("#rain-font-list button")){
+      node.setAttribute("aria-pressed",String(!project.fonts.rainLyric&&node.dataset.face===project.rain.face));
+    }
+    byId("rain-gap").value=project.rain.spacing;
+    byId("rain-gap-out").value=project.rain.spacing+"%";
+  }
+  function rainThemeChanged(){
+    if(!rainOn()&&el["export-mode"].value==="video-direct"&&!videoIsSelected())
+      el["export-mode"].value="direct";
+    if(!rainOn())return;
+    byId("tool-lyrics").click();
+    if(!project.lyrics.length)el["lrc-text"].closest("details").open=true;
+    rainEditor();
+    RainStudio.load().then(()=>{if(rainOn())drawPreview()}).catch(err=>status("雨落成诗载入失败，请检查字体及伞面文件。"+err.message,true));
+  }
+  function rainImport(raw){
+    const timed=/^\s*\[\d+:/m.test(raw);
+    const rows=parseLyricText(raw,{allowUntimed:!timed,startAt:0});
+    if(!rows.length)return 0;
+    const first=project.lyrics.length===0;
+    if(first){
+      const d=mediaEl?.duration;
+      if(!timed&&Number.isFinite(d)&&d>0)rows.forEach((l,i)=>l.time=formatTime(i*d/rows.length,true));
+      project.rain.pending=!timed&&!(Number.isFinite(d)&&d>0)?rows.map(l=>l.time).join(";"):"";
+      project.rain.estimated=!timed;
+      if(!mediaEl)project.duration=Math.max(project.duration,parseTime(rows.at(-1).time)+5);
+    }else if(!timed){
+      const start=parseTime(sortedLyrics().at(-1).time)+5;
+      rows.forEach((l,i)=>l.time=formatTime(start+5*i,true));
+    }
+    appendLyrics(rows);
+    if(first&&!mediaEl)setCurrentTime(parseTime(rows[0].time)+Math.min(2.5,rows.length>1?(parseTime(rows[1].time)-parseTime(rows[0].time))*.84:2.5));
+    return rows.length;
+  }
+  function bindRain(importFile){
+    for(const input of [el["media-input"],el["video-input"]]){
+      input.addEventListener("click",event=>{
+        if(rainOn()&&!hasRainWords()){
+          event.preventDefault();byId("tool-lyrics").click();
+          status("先导入歌词，确认后再选择片段。",true);
+        }
+      });
+    }
+    for(const item of document.querySelectorAll("[data-rain-go]"))item.onclick=()=>byId("tool-"+item.dataset.rainGo).click();
+    for(const key of ["Wen","Long","Ma"]){
+      const b=document.createElement("button"),s=document.createElement("span");
+      b.type="button";b.dataset.face=key;b.textContent=RainStudio.faces[key];
+      s.textContent="在雨落下的瞬间";s.style.fontFamily=key+",Wen,serif";b.append(s);
+      b.onclick=()=>{delete project.fonts.rainLyric;project.rain.face=key;fontUi.refresh();rainEditor();saveDraft();drawPreview()};
+      byId("rain-font-list").append(b);
+    }
+    byId("rain-gap").oninput=e=>{project.rain.spacing=Number(e.target.value);byId("rain-gap-out").value=project.rain.spacing+"%";saveDraft();drawPreview()};
+    byId("rain-sample").onclick=async()=>{
+      try{
+        const r=await fetch("rain-sample.wav");
+        if(!r.ok)throw Error("缺少示例音频");
+        const blob=await r.blob();
+        if(!rainOn()||mediaFile||project.lyrics.length||exportState)return;
+        rainImport("[00:00.18]我又想起了你\n[00:03.00]在雨落下的瞬间\n[00:06.00]风从街角吹过\n[00:09.00]只剩雨声");
+        importFile(new File([blob],"雨落成诗 · 示例.wav",{type:"audio/wav"}),"audio");
+        mediaEl.play().catch(()=>status("示例已就绪，请点击播放。"));
+      }catch(err){status("示例载入失败："+err.message,true)}
+    };
+  }
+  async function rainDirect(fps,duration) {
+    const state={mode:"record",controller:new AbortController(),jobId:"",cancelled:false};
+    const signal=state.controller.signal,api="/api/recordings";
+    const post=(p,body)=>exportApi(p,{method:"POST",signal,body});
+    const json=(p,data)=>exportApi(p,{method:"POST",signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+    exportState=state;
+    const unlock=lockExportControls();
+    el["cancel-export"].classList.remove("hidden");
+    el["cancel-export"].textContent="停止合成";
+    mediaEl.pause();
+    try{
+      const support=await exportApi("/api/status",{signal});
+      if(!support.rainEngine)throw Error("请保存项目并重启 8771 开发版，载入雨落成诗合成服务。");
+      const created=await json(api,{duration,filename:fileStem(),rainFps:fps});
+      state.jobId=created.id;
+      const path=api+"/"+state.jobId;
+      status("正在送入原始音轨……");await post(path+"/media",mediaFile);
+      const total=await window.encodeRain({project,lines:sortedLyrics(),parseTime,duration,fps,signal,
+        send:blob=>post(path+"/chunk",blob),progress:p=>status("雨落成诗 · "+fps+" 帧合成 "+Math.round(95*p)+"%")});
+      await json(path+"/finish",total);
+      status("正在合并歌曲音轨……");
+      while(true){
+        const r=await exportApi(path+"/status",{signal});
+        if(r.state==="done")break;
+        if(r.state==="cancelled"||r.state==="error")throw Error(r.error||"已停止合成");
+        await new Promise(resolve=>setTimeout(resolve,350));
+      }
+      signal.throwIfAborted();
+      downloadExport(path+"/download",state,fileStem()+"-雨落成诗.mp4");
+      status("雨落成诗 · "+fps+" 帧 MP4 已生成，正在下载。")
+    }catch(e){
+      if(state.jobId&&!state.cancelled)exportApi(api+"/"+state.jobId+"/cancel",{method:"POST"}).catch(()=>{});
+      status(state.cancelled?"合成已停止。":"雨落成诗合成失败："+e.message,!state.cancelled)
+    }finally{
+      exportState=null;unlock();el["cancel-export"].classList.add("hidden");updateTransport();drawPreview()
+    }
+  }
+
+
   function videoIsSelected() {
+    if(rainOn())return false;
     return mediaKind === "video" && project.visualSource === "video";
   }
 
@@ -277,7 +406,11 @@
   }
 
   function updateThemeControls() {
+    Liubai.refresh(project);
     fontUi?.refresh();
+    if (!Object.keys(layout.groups(project.theme)).length && document.getElementById("layout-edit").getAttribute("aria-pressed") === "true") {
+      document.getElementById("layout-edit").click();
+    }
     const rainy = project.theme === "rainy-night";
     const player = project.theme === "flow-player";
     document.getElementById("flow-background-controls").classList.toggle("hidden", !player);
@@ -286,6 +419,7 @@
     const vinyl = ["vinyl-player", "center-record"].includes(project.theme);
     const hydrogen = project.theme === "hydrogen-player";
     document.body.dataset.theme = project.theme;
+    rainThemeChanged();
     const picker = el["theme-select"];
     picker.querySelectorAll('[data-legacy-theme]').forEach(option => option.remove());
     if (["paper", "rainy-night"].includes(project.theme)) {
@@ -349,6 +483,7 @@
     const hasCover = !!project.coverData;
     const coverSelected = project.visualSource === "cover" && hasCover;
     const adjustable = videoIsSelected() || coverSelected;
+    document.querySelector(".visual-controls").hidden = !hasVideo && !hasCover;
     const transform = videoIsSelected() ? project.videoTransform : project.coverTransform;
     el["visual-source-video"].disabled = !hasVideo;
     el["visual-source-cover"].disabled = !hasCover;
@@ -359,7 +494,7 @@
     el["video-reset"].disabled = !adjustable;
     el["video-zoom"].value = String(transform.scale);
     el["video-zoom-value"].textContent = Math.round(transform.scale * 100) + "%";
-    const frameName = ["vinyl-player", "center-record"].includes(project.theme) ? "唱片中央的圆形画面" : "预览中的方形画面";
+    const frameName = project.theme==="liubai" ? "封面区域" : ["vinyl-player", "center-record"].includes(project.theme) ? "唱片中央的圆形画面" : "预览中的方形画面";
     el["visual-help"].textContent = adjustable
       ? `在${frameName}按住拖动；图片刚好铺满时，先放大到 100% 以上再拖动。用滑杆或鼠标滚轮缩放。`
       : `导入视频或封面后，可在${frameName}上拖动，并用滑杆或鼠标滚轮缩放。`;
@@ -538,6 +673,7 @@
   }
 
   function saveDraft() {
+    if(rainOn()&&!exportState)rainEditor();
     el["save-state"].textContent = "保存中";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persistDraft, 250);
@@ -603,6 +739,7 @@
     el["time-readout"].textContent = formatTime(currentTime) + " / " + formatTime(duration);
     el.seek.max = String(Math.max(1, duration));
     el.seek.value = String(Math.min(currentTime, duration));
+    el.seek.style.setProperty("--played", (100 * el.seek.valueAsNumber / Number(el.seek.max)) + "%");
     const isPlaying = mediaEl && !mediaEl.paused;
     const playLabel = isPlaying ? "暂停" : "播放";
     if (el["play-toggle"].getAttribute("aria-label") !== playLabel) {
@@ -685,12 +822,19 @@
     return input;
   }
 
+  function retimeLine(line,time) {
+    const delta=parseTime(time)-parseTime(line.time);
+    if(project.theme==="liubai" && line.text.includes("<"))line.text=Liubai.shiftWords(line.text,delta);
+    line.time=time;
+  }
+
   function renderLyricEditor() {
     const list = el["lyric-list"];
     list.replaceChildren();
     const lines = sortedLyrics();
     el["line-count"].textContent = lines.length + " 行";
     el["clear-lyrics"].disabled = lines.length === 0;
+    document.getElementById("locate-line").disabled = !lines.length;
     el["apply-lyric-offset"].disabled = lines.length === 0;
     if (!lines.length) {
       const empty = document.createElement("div");
@@ -710,7 +854,7 @@
       number.textContent = "第 " + String(index + 1).padStart(2, "0") + " 句";
       top.appendChild(number);
       top.appendChild(makeButton("取当前时间", "把当前播放时间填给这句", () => {
-        line.time = formatTime(currentTime, true);
+        retimeLine(line,formatTime(currentTime, true));
         saveDraft();
         renderLyricEditor();
         drawPreview();
@@ -725,7 +869,7 @@
       const fields = document.createElement("div");
       fields.className = "lyric-row-fields";
       const time = makeInput("time-input", line.time, "00:00", value => {
-        line.time = value;
+        retimeLine(line,value);
         saveDraft();
         renderLyricEditor();
         drawPreview();
@@ -752,8 +896,9 @@
   }
 
   function addLine() {
+    const id = Date.now() + Math.floor(Math.random() * 100000);
     project.lyrics.push({
-      id: Date.now() + Math.floor(Math.random() * 100000),
+      id,
       time: formatTime(currentTime, true),
       text: "",
       translation: ""
@@ -761,16 +906,15 @@
     saveDraft();
     renderLyricEditor();
     drawPreview();
-    const inputs = [...el["lyric-list"].querySelectorAll(".lyric-row input")];
-    const textInput = inputs[inputs.length - 2];
-    if (textInput) textInput.focus();
+    const row = el["lyric-list"].querySelector('[data-id="' + id + '"]');
+    row?.querySelector(".time-input + input")?.focus();
   }
 
   function clearLyrics() {
     const count = project.lyrics.length;
     if (!count) return;
     project.lyrics = [];
-    el["lyrics-file-name"].textContent = "支持 [00:12.50]（歌词）和普通 LRC；导入时追加到现有歌词。";
+    el["lyrics-file-name"].textContent = "导入时追加到已有歌词。";
     saveDraft();
     renderLyricEditor();
     drawPreview();
@@ -790,7 +934,9 @@
     project.lyrics = project.lyrics.map(line => {
       const shiftedCentiseconds = Math.round((parseTime(line.time) + offset) * 100);
       if (shiftedCentiseconds < 0) clampedCount++;
-      return { ...line, time: formatTime(Math.max(0, shiftedCentiseconds) / 100, true) };
+      const updated={...line};
+      retimeLine(updated,formatTime(Math.max(0, shiftedCentiseconds) / 100, true));
+      return updated;
     });
     saveDraft();
     renderLyricEditor();
@@ -844,9 +990,16 @@
   function importLrc() {
     const raw = el["lrc-text"].value.trim();
     if (!raw) return status("先粘贴歌词或逐行文本。", true);
+    if(rainOn()){
+      const count=rainImport(raw);
+      if(!count)return status("没有找到有效歌词。",true);
+      el["lrc-text"].value="";el["lrc-text"].closest("details").open=false;
+      status("已导入 "+count+" 句，请选择片段或继续对轴。");return;
+    }
     const imported = parseLyricText(raw, { startAt: currentTime, allowUntimed: true });
     if (!appendLyrics(imported)) return status("没有找到可导入的歌词。", true);
     el["lrc-text"].value = "";
+    el["lrc-text"].closest("details").open = false;
     status("已导入 " + imported.length + " 句歌词。");
   }
 
@@ -859,6 +1012,13 @@
         return status("请选择 .txt 或 .lrc 歌词文件。", true);
       }
       const text = decodeLyricBytes(await file.arrayBuffer());
+      if(rainOn()){
+        const count=rainImport(text);
+        if(!count)return status("没有找到有效歌词。",true);
+        el["lyrics-file-name"].textContent=file.name+" · 已追加 "+count+" 句";
+        el["lrc-text"].closest("details").open=false;
+        status("已导入 "+count+" 句，请选择片段或继续对轴。");return;
+      }
       const imported = parseLyricText(text, { allowUntimed: false });
       if (!appendLyrics(imported)) {
         return status("文件中没有找到有效的 [时间]（歌词）行。", true);
@@ -899,6 +1059,7 @@
   }
 
   function exportPng() {
+    if(rainOn()&&(!RainStudio.ready()||!hasRainWords()))return status("请先导入歌词，等待伞面和字体加载完成。",true);
     pendantUi?.setSuspend(true);
     drawPreview();
     canvas.toBlob(blob => {
@@ -977,7 +1138,7 @@
       canvasStream = canvas.captureStream(30);
       const createdPromise = exportApi("/api/recordings", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ duration, filename: fileStem() })
+        body: JSON.stringify({ duration, filename: fileStem(), ...(rainOn()?{rainRecord:true}:{}) })
       });
       state.jobReady = createdPromise.then(created => {
         state.jobId = created.id;
@@ -1058,9 +1219,19 @@
       let lastTime = mediaEl.currentTime;
       let stalledMs = 0;
       while (!mediaEl.ended && !state.cancelled) {
-        await new Promise(resolve => setTimeout(resolve, 500));
+        await new Promise(resolve => {
+          const wake = () => {
+            clearTimeout(timer);
+            mediaEl.removeEventListener("ended", wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, 500);
+          mediaEl.addEventListener("ended", wake, {once:true});
+        });
         if (state.recordingError) throw state.recordingError;
         if (state.uploadError) throw state.uploadError;
+        // Natural completion also sets paused, even if the last poll was <10 ms ago.
+        if (mediaEl.ended || state.cancelled) break;
         const now = mediaEl.currentTime;
         if (now > lastTime + 0.01) {
           lastTime = now;
@@ -1126,6 +1297,13 @@
 
   async function exportVideo() {
     if (exportState) return;
+    if(rainOn()){
+      if(!hasRainWords()||!RainStudio.ready())return status("请先导入歌词，等待伞面和字体加载完成。",true);
+      if(!mediaFile||!Number.isFinite(mediaEl?.duration)||mediaEl.duration<=0||mediaEl.duration>3600)return status("请载入不超过 60 分钟的音频或视频。",true);
+      if(project.fonts.rainLyric&&!studioFonts.get(project.fonts.rainLyric))return status("请重新导入自选字体或选择内置字体。",true);
+      if(el["export-mode"].value==="record")return exportRecordedVideo();
+      return rainDirect(el["export-mode"].value==="video-direct"?60:30,mediaEl.duration);
+    }
     if (!pendantUi.assetsReady()) return status("挂件素材尚未载入完成，请稍后再试；若读取失败请删除后重新导入。", true);
     if (flowBackgroundLoading || vinylMotionLoading) return status("背景素材正在载入，请稍后再导出。", true);
     if (project.theme === "vinyl-player" && project.vinylMotionName && !vinylMotionFile) return status("请先重新导入动态背景，或移除动态背景。", true);
@@ -1157,6 +1335,7 @@
     try {
       const availability = await exportApi("/api/status", { signal: state.controller.signal });
       if (!availability.available) throw new Error("本机找不到 FFmpeg，无法合成 MP4。请从启动脚本打开制作台。");
+      if (project.theme==="liubai" && availability.liubaiEngine!==1) throw new Error("请先保存项目并重启制作台，加载留白主题合成服务。");
       const fontIds = studioFonts.usedIds(project, project.theme);
       if (studioFonts.rolesFor(project.theme).some(role => project.fontSizes[role]) && !availability.fontSizeEngine) {
         throw new Error("请保存项目并重启 8771 开发版，让合成服务加载自定义字号。");
@@ -1184,8 +1363,8 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           duration, ...(times ? { times } : {}), useVideo: cutVideoHole, placement, filename: fileStem(),
-          project: { ...project, fonts: Object.fromEntries(studioFonts.rolesFor(project.theme)
-            .filter(role => project.fonts[role]).map(role => [role, project.fonts[role]])), coverData: cutVideoHole ? "" : project.coverData,
+          project: { ...project, ...(project.theme==="liubai"?{liubaiRender:Liubai.prepare(liubaiOptions(),duration,fastVideo?60:30)}:{}), fonts: Object.fromEntries(studioFonts.rolesFor(project.theme)
+            .filter(role => project.fonts[role]).map(role => [role, project.fonts[role]])), coverData: cutVideoHole || project.theme==="liubai" ? "" : project.coverData,
             pendants: {[project.theme]: activePendants.map(({data,...item})=>({...item,mime:data.slice(5,data.indexOf(';'))}))} }
         }),
         signal: state.controller.signal
@@ -1771,15 +1950,29 @@
     });
   }
 
+  function liubaiOptions() {
+    const moving=videoIsSelected();
+    return {project,lines:sortedLyrics(),time:currentTime,parseTime,moving,
+      source:moving?video:coverImage,transform:moving?project.videoTransform:project.coverTransform};
+  }
   function drawPreview() {
     layoutUi?.refresh();
     const customized = Object.values(project.layouts?.[project.theme] || {}).some(t => t.x || t.y || t.scale !== 1 || !t.visible);
     const directOption = el["export-mode"].querySelector('option[value="video-direct"]');
-    directOption.textContent = "视频直合 60 帧";
+    directOption.textContent = rainOn()?"雨落合成 60 帧":"视频直合 60 帧";
     document.getElementById("layout-export-note").classList.toggle("hidden", !customized);
     const W = canvas.width;
     const H = canvas.height;
     const palette = themeColors();
+    if(rainOn()){
+      const empty=!project.lyrics.length&&!mediaFile;
+      rainPreview.configure(project,sortedLyrics(),parseTime,Number.isFinite(mediaEl?.duration)?mediaEl.duration:project.duration,empty);
+      rainPreview.render(ctx,empty?5.37:currentTime);return;
+    }
+    if (project.theme === "liubai") {
+      Liubai.draw(ctx, liubaiOptions());
+      pendantUi?.drawLayer('top');return;
+    }
     if (project.theme === "center-record") {
       centerRecord.draw(ctx, project, {lines: sortedLyrics(), seconds: currentTime,
         duration: mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : project.duration, drawCover, parseTime});
@@ -1932,7 +2125,7 @@
   function animationLoop() {
     pendantUi?.sync();
     syncFlowBackground(); syncVinylMotion();
-    if (mediaEl === video && !video.paused && typeof video.requestVideoFrameCallback === "function") {
+    if (!rainOn() && mediaEl === video && !video.paused && typeof video.requestVideoFrameCallback === "function") {
       currentTime=video.currentTime;
       if (window.SongcutPendants.hasActiveMotion(project,currentTime)) {
         cancelVideoFrameDraw();
@@ -1973,9 +2166,120 @@
     });
   }
 
+  function bindEditorPanels() {
+    document.getElementById("panel-lyrics").addEventListener("paste", event => {
+      const field = event.target;
+      if (event.defaultPrevented || field.disabled || field.readOnly ||
+          !field.matches("#lrc-text, #translation-text, .lyric-row-fields input:not(.time-input)")) return;
+      const raw = event.clipboardData?.getData("text/plain");
+      if (!raw) return;
+      const clean = window.SongcutLyrics.cleanLyricPaste(raw);
+      if (clean === raw) return;
+      event.preventDefault();
+      // Native text insertion keeps the selection and undo history in Chromium.
+      if (document.activeElement === field && document.execCommand?.("insertText", false, clean)) return;
+      field.setRangeText(clean, field.selectionStart, field.selectionEnd, "end");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const tabs = [...document.querySelectorAll(".tool-tabs button")];
+    const layoutButton = document.getElementById("layout-edit");
+    const pendantButton = document.getElementById("pendant-edit");
+    const pressed = button => button.getAttribute("aria-pressed") === "true";
+    function selectTool(tab) {
+      if (tab.disabled || pressed(tab)) return;
+      for (const button of tabs) {
+        button.setAttribute("aria-pressed", String(button === tab));
+        document.getElementById(button.getAttribute("aria-controls")).hidden = button !== tab;
+      }
+      // Leave the canvas ready for cover adjustments once the tool is closed.
+      if (tab.id !== "tool-layout" && pressed(layoutButton) && !layoutButton.disabled) layoutButton.click();
+      if (tab.id !== "tool-pendants" && pressed(pendantButton) && !pendantButton.disabled) pendantButton.click();
+    }
+    for (const tab of tabs) tab.addEventListener("click", () => {
+      selectTool(tab);
+      if (tab.id === "tool-layout" && !pressed(layoutButton) && !layoutButton.disabled) layoutButton.click();
+    });
+    layoutButton.addEventListener("click", () => {
+      if (pressed(layoutButton)) selectTool(document.getElementById("tool-layout"));
+    });
+    document.getElementById("locate-line").addEventListener("click", () => {
+      const row = el["lyric-list"].querySelector(".is-active") || el["lyric-list"].firstElementChild;
+      row?.scrollIntoView({ block: "center" });
+    });
+    document.addEventListener("keydown", event => {
+      if (document.getElementById("workspace-studio").hidden || exportState || event.defaultPrevented ||
+          event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.target.isContentEditable || event.target.closest("textarea, select, input:not([type=range]), summary, [role=textbox], dialog")) return;
+      if (event.key === "Escape") {
+        if (pressed(pendantButton)) pendantButton.click();
+        else if (pressed(layoutButton)) layoutButton.click();
+      }
+      if (event.code !== "Space" || !mediaEl || event.target.closest("a, button:not(#play-toggle), [role=button]")) return;
+      event.preventDefault();
+      if (!event.repeat) el["play-toggle"].click();
+    });
+  }
+
+  function bindFileDrops() {
+    const targets = document.querySelectorAll(".upload-box, .clip-viewer, .clip-audio-picker");
+    for (const target of targets) {
+      const input = target.control || target.querySelector("input") || document.getElementById("clip-file");
+      target.addEventListener("dragover", event => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        if (!input.disabled) target.classList.add("drop-active");
+      });
+      target.addEventListener("dragleave", event => {
+        if (!target.contains(event.relatedTarget)) target.classList.remove("drop-active");
+      });
+      target.addEventListener("drop", event => {
+        event.preventDefault();
+        target.classList.remove("drop-active");
+        if (input.disabled) return;
+        const files = event.dataTransfer.files;
+        const file = files[0];
+        const kind = input.accept.split("/")[0];
+        const extensions = {
+          audio: /\.(mp3|wav|flac|m4a|ogg|aac|opus)$/i,
+          video: /\.(mp4|mkv|mov|webm|m4v|avi)$/i,
+          image: /\.(jpg|jpeg|png|webp|gif|bmp|avif)$/i
+        };
+        if (files.length !== 1 || !(file.type.startsWith(kind + "/") || extensions[kind].test(file.name))) {
+          const message = "请拖入一个匹配此区域的文件。";
+          if (target.closest("#workspace-clip")) document.getElementById("clip-status").textContent = message;
+          else status(message, true);
+          return;
+        }
+        input.files = files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    // A missed drop must not replace the open project with a local file.
+    for (const type of ["dragover", "drop"]) {
+      document.addEventListener(type, event => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      });
+    }
+    for (const label of document.querySelectorAll("label[for]")) {
+      if (label.control?.type !== "file" || !label.control.hidden) continue;
+      label.tabIndex = 0;
+      label.setAttribute("role", "button");
+      label.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (!event.repeat) label.click();
+        }
+      });
+    }
+  }
+
   function bindMedia() {
     const importMedia = (file, kind) => {
       if (!file) return;
+      if(rainOn()&&!hasRainWords()){
+        byId("tool-lyrics").click();status("雨落成诗需要先导入歌词，再选择片段。",true);
+        el[kind==="video"?"video-input":"media-input"].value="";return;
+      }
       const replacingMedia = !!mediaURL;
       if (mediaEl === video) cancelVideoFrameDraw();
       if (mediaEl) mediaEl.pause();
@@ -2004,6 +2308,7 @@
       drawPreview();
       status("已载入本地素材：" + file.name);
     };
+    bindRain(importMedia);
     el["media-input"].addEventListener("change", () => importMedia(el["media-input"].files?.[0], "audio"));
     el["video-input"].addEventListener("change", () => importMedia(el["video-input"].files?.[0], "video"));
     const clipView = document.getElementById("workspace-clip");
@@ -2044,9 +2349,12 @@
         importMedia(file, "video");
         studioTab.disabled = false;
         showWorkbench("studio", true);
+        document.getElementById("tool-media").click();
+        document.getElementById("panel-media").scrollTop = 0;
       },
       isLocked: () => Boolean(exportState),
       confirmImport: () => {
+        if(rainOn()&&!hasRainWords()){window.alert("请先在制作台导入歌词，再送入片段。");return false}
         if (!mediaFile && !project.lyrics.length) return true;
         const prompt = mediaFile ? "送入选段会替换制作台当前的音视频素材。" : "选段将作为制作台的音视频素材。";
         const lyricsNote = project.lyrics.length ? "现有歌词会保留，请按选段重新对轴。" : "";
@@ -2060,6 +2368,10 @@
         if (element !== mediaEl) return;
         if (Number.isFinite(element.duration) && element.duration > 0) {
           project.duration = element.duration;
+          if(rainOn()&&project.rain.pending&&project.rain.pending===rainSignature()){
+            project.lyrics.forEach((l,i)=>l.time=formatTime(i*element.duration/project.lyrics.length,true));
+            project.rain.pending="";renderLyricEditor();
+          }
           el["song-duration"].value = formatTime(element.duration);
           saveDraft();
         }
@@ -2147,13 +2459,13 @@
         y: (event.clientY - rect.top) * canvas.height / rect.height
       });
     };
-    const activeFrame = () => project.theme === "flow-player"
+    const activeFrame = () => project.theme==="liubai" ? Liubai.frame(project) : project.theme === "flow-player"
       ? { x: 94, y: 126, size: 560 }
       : project.theme === "center-record" ? centerRecord.LABEL
       : project.theme === "vinyl-player" ? vinylTheme.LABEL
       : project.theme === "hydrogen-player" ? hydrogenTheme.ART : coverFrame;
     const insideCover = point => {
-      if (layoutUi?.editing() || !layout.transform(project,"cover").visible) return false;
+      if (rainOn() || layoutUi?.editing() || !layout.transform(project,"cover").visible) return false;
       const frame = activeFrame();
       if (["vinyl-player", "center-record"].includes(project.theme)) {
         return Math.hypot(point.x - frame.cx, point.y - frame.cy) <= frame.radius;
@@ -2305,7 +2617,9 @@
         drawPreview();
       });
     }
-    el["clear-lyrics"].addEventListener("click", clearLyrics);
+    el["clear-lyrics"].addEventListener("click", () => {
+      if (window.confirm("清空全部 " + project.lyrics.length + " 句歌词和翻译？")) clearLyrics();
+    });
     el["apply-lyric-offset"].addEventListener("click", applyLyricOffset);
     el["lyric-style-timeline"].addEventListener("click", () => {
       project.lyricDisplay = "timeline";
@@ -2486,11 +2800,14 @@
     onStatus: status
   });
   if (fontStorageError) status("本机字体库读取失败。", true);
+  Liubai.bind(()=>project,()=>{drawPreview();saveDraft();},()=>!!exportState,drawPreview);
   bindMetadata();
   bindMedia();
   bindVideoFraming();
   bindVinylBackground();
   bindControls();
+  bindEditorPanels();
+  bindFileDrops();
   loadCoverData(project.coverData);
   loadVinylBackgroundData(project.vinylBackgroundData);
   updateThemeControls();

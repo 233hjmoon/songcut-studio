@@ -120,7 +120,15 @@
     return {updates, skipped, unmatched, mode: timed ? 'time' : 'order'};
   }
 
-  const api = { parseLyricText, decodeLyricBytes, matchTranslations };
+  // Web copies may contain literal HTML spaces and Markdown hard breaks.
+  // Keep this separate from time parsing, file import and saved projects.
+  function cleanLyricPaste(text) {
+    const spaced = text.replace(/\\?&(?:amp;)?(?:nbsp|#0*160|#x0*a0);|\u00a0/gi, ' ');
+    const formatted = spaced !== text || /[\r\n]|^\s*\[\d+:\d{2}/.test(text);
+    return formatted ? spaced.replace(/\\(?=[ \t]*(?:\r?\n|\r|$))/g, '') : spaced;
+  }
+
+  const api = { parseLyricText, decodeLyricBytes, matchTranslations, cleanLyricPaste };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.SongcutLyrics = api;
 })();

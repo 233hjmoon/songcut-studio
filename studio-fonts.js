@@ -2,6 +2,7 @@
   "use strict";
 
   const labels = {
+    rainLyric: "雨落成诗 · 可选自定义字体",
     lyric: "歌词原文", translation: "翻译／副歌词", title: "歌曲名", artist: "主播／歌手",
     album: "专辑／出处", footer: "页脚", time: "播放时间", decoration: "装饰标签",
     coverLabel: "默认封面文字", tags: "标签", description: "歌曲简介"
@@ -10,11 +11,14 @@
   const standard = [...core, "album", "footer", "time", "coverLabel"];
   const legacy = [...standard, "tags", "description", "decoration"];
   const roles = {
+    rain: ["rainLyric"],
+    "liubai": ["lyric","translation"],
     "flow-player": standard, "vinyl-player": standard,
     "hydrogen-player": [...standard, "decoration"],
     "center-record": [...core, "coverLabel"], paper: legacy, "rainy-night": legacy
   };
   const sample = {
+    rainLyric: "在雨落下的瞬间",
     lyric: "この歌を、あなたに。", translation: "把这首歌送给你。", title: "未命名歌曲",
     artist: "主播名称", album: "歌回切片 / SIDE A", footer: "CREATED LOCALLY",
     time: "00:24 / 03:38", decoration: "VOLUME / LYRIC VIDEO", coverLabel: "COVER ART",

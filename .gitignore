@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.log
+logs/
+runtime/
+.pytest_cache/
+.superpowers/
+*.lnk
+*.zip
+Thumbs.db
+.DS_Store

@@ -24,7 +24,7 @@ class LauncherRuntimeTests(unittest.TestCase):
         def request(url, **_):
             return reply({"id": "songcut-font-studio-v7"} if url.endswith(".json") else
                          {"studioBuild": "songcut-font-studio-v7", "waveformEngine": 1, "waveformDetail": 1,
-                          "fontSizeEngine": 1, "orderedClipEngine": 1, "hydrogenLyricLayout": 2})
+                          "fontSizeEngine": 1, "orderedClipEngine": 1, "hydrogenLyricLayout": 2, "liubaiEngine": 1, "rainEngine": 1})
 
         with patch.object(launcher, "urlopen", side_effect=request):
             self.assertTrue(launcher.is_pilot())

@@ -190,10 +190,22 @@ def compose_command(job: dict, ffmpeg: str) -> list[str]:
 
 def recording_command(job: dict, ffmpeg: str) -> list[str]:
     path = job["path"]
+    if job.get("rain_fps"):
+        # Annex B baseline, no B-frames. The browser has already drawn the glyphs.
+        return [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-fflags", "+genpts", "-r", str(job["rain_fps"]), "-f", "h264",
+            "-i", str(path / "recording.webm"), "-i", str(path / "source.media"),
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "192k", "-t", f"{job['duration']:.6f}",
+            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats",
+            str(path / "output.mp4"),
+        ]
     return [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(path / "recording.webm"),
         "-map", "0:v:0", "-map", "0:a:0?",
+        *(["-t", f"{job['duration']:.6f}"] if job.get("rain_record") else []),
         "-vf", "fps=30,scale=1920:1080:flags=lanczos,format=yuv420p",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
         "-c:a", "aac", "-b:a", "192k",
@@ -297,7 +309,7 @@ def link_waveform_media(job, kind, token):
 
 
 def render_job(job: dict, ffmpeg: str) -> None:
-    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']) or (
+    if job["project"].get("theme")=="liubai" or has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']) or (
         job.get("uploaded_fonts") and job["project"].get("theme") in ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
     ) or (
         job["project"].get("fontSizes") and job["project"].get("theme") in ("hydrogen-player", "center-record")
@@ -422,7 +434,7 @@ def convert_recording_job(job: dict, ffmpeg: str, command_builder=recording_comm
 
 
 def render_direct_video_job(job: dict, ffmpeg: str) -> None:
-    if has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']) or (
+    if job["project"].get("theme")=="liubai" or has_custom_layout(job["project"]) or job.get("background") or active_pendants(job['project']) or (
         job.get("uploaded_fonts") and job["project"].get("theme") in ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
     ) or (
         job["project"].get("fontSizes") and job["project"].get("theme") in ("hydrogen-player", "center-record")
@@ -525,7 +537,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == ["api", "status"]:
-            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1, "fontSizeEngine": 1, "hydrogenLyricLayout": 2, "clipEngine": 1, "precisionClipEngine": 1, "waveformEngine": 1, "waveformDetail": 1, "clipAudioDelay": 1, "orderedClipEngine": 1, "studioBuild": "songcut-font-studio-v7"})
+            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1, "fontSizeEngine": 1, "rainEngine": 1, "liubaiEngine": 1, "hydrogenLyricLayout": 2, "clipEngine": 1, "precisionClipEngine": 1, "waveformEngine": 1, "waveformDetail": 1, "clipAudioDelay": 1, "orderedClipEngine": 1, "studioBuild": "songcut-font-studio-v7"})
         if len(parts) == 4 and parts[:2] == ["api", "waveforms"] and parts[3] == "status":
             try:
                 job = self._job(parts)
@@ -644,6 +656,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(200, {"state": job["state"]})
             if len(parts) >= 4 and parts[:2] == ["api", "recordings"]:
                 job = self._job(parts)
+                if parts[3] == "media" and len(parts) == 4 and job.get("rain_fps"):
+                    return self._upload_media(job, expected_state="recording")
                 if parts[3] == "chunk" and len(parts) == 4:
                     return self._append_recording_chunk(job)
                 if parts[3] == "finish" and len(parts) == 4:
@@ -694,7 +708,7 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("项目信息无效")
         project["fonts"] = assignments(project.get("fonts"))
         project["fontSizes"] = font_sizes(project.get("fontSizes"))
-        if (has_custom_layout(project) or active_pendants(project) or project["fonts"] or project["fontSizes"]) and not ffmpeg_supports_ass(ffmpeg):
+        if (project.get("theme")=="liubai" or has_custom_layout(project) or active_pendants(project) or project["fonts"] or project["fontSizes"]) and not ffmpeg_supports_ass(ffmpeg):
             raise ValueError("当前 FFmpeg 缺少 ASS 歌词叠加功能，请更换支持 libass 的 FFmpeg")
         placement = value.get("placement")
         if use_video and (not isinstance(placement, dict) or any(
@@ -834,12 +848,16 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("歌曲时长不在支持范围内")
         filename = "".join(ch for ch in str(value.get("filename", "歌切视频")) if ch not in '\\/:*?"<>|')[:60] or "歌切视频"
         job_id = secrets.token_hex(12)
+        rain_fps = value.get("rainFps")
+        if rain_fps is not None and (type(rain_fps) is not int or rain_fps not in (30,60)):
+            raise ValueError("雨落成诗仅支持 30 或 60 帧")
         path = Path(tempfile.mkdtemp(prefix="songcut-record-"))
         (path / "recording.webm").touch()
         job = {
             "id": job_id, "path": path, "duration": duration, "filename": filename,
             "state": "recording", "progress": 0, "process": None,
-            "recorded_chunks": 0, "recorded_bytes": 0,
+            "recorded_chunks": 0, "recorded_bytes": 0, "rain_fps": rain_fps,
+            "rain_record": value.get("rainRecord") is True,
             "lock": threading.Lock(), "thread": None, "uploading": False,
             "created_at": clock.monotonic(), "terminal_at": None,
         }
@@ -940,6 +958,8 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("录制任务已结束")
             if job["uploading"]:
                 raise ValueError("最后一个录制片段仍在写入")
+            if job.get("rain_fps") and "source" not in job:
+                raise ValueError("没有收到歌曲素材")
             recorded_bytes = job["recorded_bytes"]
             if not job["recorded_chunks"] or not recorded_bytes:
                 raise ValueError("浏览器未录到有效数据")
@@ -1110,9 +1130,9 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("合成已停止")
         self._send_json(200, {"received": length})
 
-    def _upload_media(self, job: dict, *, key="source", filename="source.media", limit=8_000_000_000) -> None:
+    def _upload_media(self, job: dict, *, key="source", filename="source.media", limit=8_000_000_000, expected_state="preparing") -> None:
         with job["lock"]:
-            if job["state"] != "preparing" or job["uploading"]:
+            if job["state"] != expected_state or job["uploading"]:
                 raise ValueError("合成任务已经结束")
             job["uploading"] = True
         try:

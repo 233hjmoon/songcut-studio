@@ -6,7 +6,7 @@
   'use strict';
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const number = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback;
-  const themes = ['flow-player', 'vinyl-player', 'hydrogen-player', 'center-record', 'paper', 'rainy-night'];
+  const themes = ['liubai', 'flow-player', 'vinyl-player', 'hydrogen-player', 'center-record', 'paper', 'rainy-night'];
   const validData = value => typeof value === 'string' && /^data:(?:image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm|ogg|quicktime));base64,[a-z\d+/=]/i.test(value);
 
   function normalizeCollections(input) {

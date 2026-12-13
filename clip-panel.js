@@ -355,6 +355,11 @@
         markMode.range.setAttribute("aria-pressed", String(mode === "range"));
         markMode.cut.setAttribute("aria-pressed", String(mode === "cut"));
         if (mode === "cut") get("precision").open = true;
+        const side = get("precision").closest(".clip-side");
+        if (side.scrollHeight > side.clientHeight) {
+          const bottom = get("add-cut").getBoundingClientRect().bottom;
+          side.scrollTop = mode === "cut" ? side.scrollTop + bottom - side.getBoundingClientRect().bottom + 16 : 0;
+        }
         showDragRange();
       });
     }
@@ -704,6 +709,7 @@
 
     const clipWorkspace = document.getElementById("workspace-clip");
     document.addEventListener("keydown", event => {
+      if (event.defaultPrevented || event.target.closest?.("dialog")) return;
       if (!clipWorkspace.hidden && !task && !isLocked() && !event.isComposing &&
           !event.target.closest?.("input:not([type=range]),textarea,select,[contenteditable=true]")) {
         if (event.key==="Delete" && dragMode==="cut" && cutStart.value && cutEnd.value) {

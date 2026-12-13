@@ -57,7 +57,11 @@
     const $=id=>document.getElementById(id), overlay=$("layout-overlay"),toggle=$("layout-edit"), panel=$("layout-panel"), select=$("layout-group");
     const fields={x:$("layout-x"),y:$("layout-y"),scale:$("layout-scale"),visible:$("layout-visible")};
     let selected="cover",lastTheme="",editing=false,drag=null,lastSignature="";
-    const presetStore=root.SongcutLayoutPresets.createPresetStore(localStorage,(theme,value)=>normalizeLayouts({[theme]:value})[theme],['flow-player','vinyl-player','hydrogen-player']);
+    const presetStore=root.SongcutLayoutPresets.createPresetStore(localStorage,(theme,value)=>{
+      const data=normalizeLayouts({[theme]:value})[theme];
+      if(theme==='liubai' && value.liubai)data.liubai=root.Liubai.normalize(value.liubai);
+      return data;
+    },['flow-player','vinyl-player','hydrogen-player','liubai']);
     const presetStatus=$("preset-status"),presetList=$("preset-list");
     const presetMessage=message=>{presetStatus.textContent=message;};
     function refreshPresets() {
@@ -94,7 +98,7 @@
         if(key==="visible")input.checked=t.visible;
         else if(document.activeElement!==input) input.value=String(Math.round((key==="scale"?t[key]*100:t[key])*10)/10);
       }
-      const sig=JSON.stringify([p.theme,p.layouts,selected,editing,locked]);if(sig===lastSignature)return;lastSignature=sig;
+      const sig=JSON.stringify([p.theme,defs,p.layouts,selected,editing,locked]);if(sig===lastSignature)return;lastSignature=sig;
       overlay.replaceChildren();
       if(!editing||locked)return;
       const ns="http://www.w3.org/2000/svg";
@@ -104,15 +108,20 @@
         const b=bounds(p,id);rect(b,id===selected?"layout-selection":"layout-outline");
         if(id===selected){
           const label=document.createElementNS(ns,"text");label.setAttribute("x",Math.max(5,b.x+7));label.setAttribute("y",Math.max(30,b.y-10));label.textContent=defs[id].label+(t.visible?"":"（已隐藏）");overlay.append(label);
-          const handle=rect({x:b.x+b.width-15,y:b.y+b.height-15,width:30,height:30},"layout-handle");handle.dataset.handle="resize";
+          const right=p.theme==='liubai'?Math.min(1904,b.x+b.width):b.x+b.width;
+          const bottom=p.theme==='liubai'?Math.min(1064,b.y+b.height):b.y+b.height;
+          const handle=rect({x:right-15,y:bottom-15,width:30,height:30},"layout-handle");handle.dataset.handle="resize";
         }
       }
     }
     $("preset-save").addEventListener("click",()=>{
-      if(isLocked())return;try{const p=getProject();presetStore.save(p.theme,$("preset-name").value,p.layouts[p.theme]);refreshPresets();presetList.value=$("preset-name").value.trim();presetMessage("已保存本主题布局预设。");}catch(error){presetMessage(error.message);}
+      if(isLocked())return;try{const p=getProject();presetStore.save(p.theme,$("preset-name").value,p.theme==="liubai"?{...p.layouts.liubai,liubai:{...p.liubai,history:{}}}:p.layouts[p.theme]);refreshPresets();presetList.value=$("preset-name").value.trim();presetMessage("已保存本主题布局预设。");}catch(error){presetMessage(error.message);}
     });
     $("preset-apply").addEventListener("click",()=>{
-      if(isLocked())return;try{const p=getProject(),item=presetStore.list(p.theme).find(x=>x.name===presetList.value);if(!item)throw new Error("请先选择预设。");p.layouts=normalizeLayouts(p.layouts);p.layouts[p.theme]=item.layout;refresh();onChange();presetMessage("已应用布局预设。");}catch(error){presetMessage(error.message);}
+      if(isLocked())return;try{const p=getProject(),item=presetStore.list(p.theme).find(x=>x.name===presetList.value);if(!item)throw new Error("请先选择预设。");p.layouts=normalizeLayouts(p.layouts);if(p.theme==="liubai" && item.layout.liubai){
+        p.liubai=item.layout.liubai;delete item.layout.liubai;root.Liubai.refresh(p);
+      }
+      p.layouts[p.theme]=item.layout;refresh();onChange();presetMessage("已应用布局预设。");}catch(error){presetMessage(error.message);}
     });
     $("preset-delete").addEventListener("click",()=>{
       if(isLocked()||!presetList.value)return;const name=presetList.value;if(!window.confirm(`删除预设“${name}”？`))return;

@@ -27,6 +27,9 @@ def _rail(theme, project):
 
 def build_fast_assets(job, contrast=None):
     path=Path(job['path']); project=job['project']; theme=project['theme']
+    if theme=='liubai':
+        from liubai_export import build_assets
+        return build_assets(job)
     renderer=LayoutRenderer(project,job['duration'],job['use_video'],fonts=job.get('fonts'))
     layout=renderer.layout; bounds=SCHEMA[theme]
     renderer.background.save(path/'layout-background.png')
@@ -149,6 +152,11 @@ def build_fast_command(job,ffmpeg,fps,assets):
         counter+=1;out=f'base{counter}'
         graph.append(f'[{current}][{layer}]overlay={x}:{y}:format=auto:eof_action=repeat[{out}]');current=out
     def add_ass(key):
+        nonlocal current
+        if theme=='liubai':
+            graph.append(f'[{current}]{ass_filter("layout-lyrics.ass",job)}[liubai_text]')
+            current='liubai_text'
+            return
         transform=assets['layout'][key];box=assets['bounds'][key];scale=transform['scale']
         width=max(2,round(WIDTH*scale));height=max(2,round(HEIGHT*scale))
         x=round(box['x']+transform['x']-box['x']*scale);y=round(box['y']+transform['y']-box['y']*scale)

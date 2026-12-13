@@ -3,6 +3,10 @@
   "width": 1920,
   "height": 1080,
   "themes": {
+    "liubai": {
+      "cover": {"label":"封面","x":197,"y":243,"width":594,"height":594},
+      "lyrics": {"label":"歌词与翻译","x":945,"y":330,"width":816,"height":420}
+    },
     "flow-player": {
       "cover": {"label":"封面与边框","x":94,"y":126,"width":560,"height":560},
       "info": {"label":"歌曲信息","x":90,"y":700,"width":580,"height":80},

@@ -1,0 +1,26 @@
+@font-face{font-family:Long;src:url("rain-fonts/LongCang-Regular.ttf") format("truetype");font-display:swap}
+@font-face{font-family:Wen;src:url("rain-fonts/LXGWWenKai-Light.ttf") format("truetype");font-display:swap}
+@font-face{font-family:Ma;src:url("rain-fonts/MaShanZheng-Regular.ttf") format("truetype");font-display:swap}
+body:not([data-theme="rain"]) .rain-only,
+body[data-theme="rain"] :is(#tool-pendants,#tool-layout,#layout-edit,.visual-controls,.cover-upload,.backdrop-section,.lyric-display-control,.translation-import,#panel-media > section:not(:first-of-type),#panel-lyrics > p:first-of-type){display:none!important}
+body[data-theme="rain"] .tool-tabs{grid-template-columns:repeat(3,1fr)}
+body[data-theme="rain"] #tool-lyrics{order:-1}
+body[data-theme="rain"] #preview{cursor:default}
+body[data-theme="rain"] #font-roles{grid-template-columns:1fr}
+body[data-theme="rain"] #panel-media .upload-grid{grid-template-columns:repeat(2,1fr)}
+body[data-theme="rain"] .canvas-stage{background:#52677d}
+body[data-theme="rain"] #rain-sample[hidden]{display:none!important}
+body[data-theme="rain"] .rain-only .field-note{color:#415865;line-height:1.6;margin:.5rem 0}
+body[data-theme="rain"] .rain-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+body[data-theme="rain"] .rain-actions button{flex:1;padding-inline:6px}
+#rain-font-list{display:grid;gap:6px;margin:14px 0}
+#rain-font-list button{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;border:1px solid #bbc8ce;color:#314c5b;background:transparent;padding:9px 11px;cursor:pointer;font:inherit;font-size:13px}
+#rain-font-list button[aria-pressed="true"]{background:#dee9ef;border-color:#476d81;color:#19384b}
+#rain-font-list span{font-size:23px;line-height:1.4;letter-spacing:.06em}
+#rain-gap{width:100%;accent-color:#356582}
+#rain-font-list button:hover{border-color:#376582}
+#rain-media[aria-disabled=true]{opacity:.55}
+#rain-stage{border-left:3px solid #49758a;padding-left:12px;margin-bottom:12px}
+#rain-hint{font-size:13px;line-height:1.6;color:#344e61}
+#rain-stage strong{font-weight:650}
+
