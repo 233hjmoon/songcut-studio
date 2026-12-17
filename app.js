@@ -86,6 +86,7 @@
       version: 1,
       layouts: layout.normalizeLayouts(),
       rain: RainStudio.normalize(),
+      arcade: ArcadeStudio.normalize(),
       liubai: Liubai.normalize(),
       pendants: {},
       fonts: {},
@@ -121,6 +122,7 @@
     // Old saved projects without a theme were created with the paper theme.
     if (value.theme == null) base.theme = "paper";
     base.rain=RainStudio.normalize(value.rain);
+    base.arcade=ArcadeStudio.normalize(value.arcade);
     base.rain.estimated=value.rain?.estimated===true;
     base.rain.pending=typeof value.rain?.pending==="string"?value.rain.pending.slice(0,18000):"";
     base.liubai = Liubai.normalize(value.liubai);
@@ -137,7 +139,7 @@
     if (Number.isFinite(vinylBlur)) base.vinylBackgroundBlur = Math.max(0, Math.min(30, vinylBlur));
     if (value.visualSource === "cover") base.visualSource = "cover";
     if (value.lyricDisplay === "scroll") base.lyricDisplay = "scroll";
-    if (["paper", "rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record","liubai","rain"].includes(value.theme)) base.theme = value.theme;
+    if (["paper", "rainy-night", "flow-player", "vinyl-player", "hydrogen-player", "center-record","liubai","rain","arcade"].includes(value.theme)) base.theme = value.theme;
     Object.assign(base, hydrogenTheme.normalizeSettings(value));
     if (value.vinylBackgroundMode === "custom-image") base.vinylBackgroundMode = "custom-image";
     base.vinylBackgroundColors = vinylTheme.normalizeGradientColors(value.vinylBackgroundColors);
@@ -277,6 +279,38 @@
   const rainPreview=RainStudio.create();
   const byId=id=>document.getElementById(id);
   const rainOn=()=>project.theme==="rain";
+  const rainHooks={
+    style:()=>project.rain,save:saveDraft,draw:drawPreview,locked:()=>!!exportState,
+    active:rainOn,report:status,getTime:()=>currentTime,playing:()=>!!mediaEl&&!mediaEl.paused
+  };
+  const rainArea=RainScene.attachArea(rainHooks);
+  const rainBackground=RainBackground.create(rainHooks);
+  const arcadeOn=()=>project.theme==="arcade";
+  const canvasOnly=()=>rainOn()||arcadeOn();
+  let arcadePreview;
+  const arcadeTips={
+    mix:"按整句轮换四种玩法，长句自动分屏。少于四句时按顺序播放已有段落。",
+    bricks:"小球撞开砖墙露出歌词。遇到密集的歌词，小球会分裂，同时打出多个字。",
+    snake:"方块在右上和左下交替排成歌词，再从不同方向穿过传送门。",
+    push:"音符从不同方向推字入位。根据句长和节奏，在 33 张地图中自动选择。",
+    drop:"带字的方块旋转、横移、落位。每三行清屏一次，尾句也会收场。"
+  };
+  function arcadeEditor(){
+    for(const button of document.querySelectorAll("[data-arcade]")){
+      button.setAttribute("aria-pressed",String(button.dataset.arcade===project.arcade.mode));
+    }
+    byId("arcade-caption").textContent=arcadeTips[project.arcade.mode];
+    byId("arcade-seed").textContent="No. "+project.arcade.seed.toString(16).toUpperCase().padStart(8,"0");
+  }
+  function changeArcade(update){
+    if(exportState||!arcadeOn())return;
+    Object.assign(project.arcade,update);
+    arcadeEditor();saveDraft();drawPreview();
+  }
+  for(const b of document.querySelectorAll("[data-arcade]")){
+    b.onclick=()=>changeArcade({mode:b.dataset.arcade});
+  }
+  byId("arcade-shuffle").onclick=()=>changeArcade({seed:ArcadeStudio.seed()});
   const hasRainWords=()=>project.lyrics.some(line=>line.text.trim());
   const rainSignature=()=>project.lyrics.map(line=>line.time).join(';');
   function rainEditor(){
@@ -289,7 +323,7 @@
       mediaFile?"已载入片段，可直接播放并核对时间。":"歌词已就绪，下一步选择片段。";
     const late=Number.isFinite(mediaEl?.duration)?project.lyrics.filter(l=>l.text.trim()&&parseTime(l.time)>=mediaEl.duration).length:0;
     byId("rain-hint").textContent=late?late+" 句超出片段时长，请检查时间或整体对轴。":hint;
-    byId("rain-source").textContent=has?"导入视频只取声音，保留伞面画面。":"请先到「歌词」导入或填写原文。";
+    byId("rain-source").textContent=has?"此处的视频只取声音。背景请在「画面」中选择。":"请先到「歌词」导入或填写原文。";
     byId("rain-sample").hidden=has||!!mediaFile;
     byId("rain-media").disabled=!has;
     byId("rain-media").setAttribute("aria-disabled",String(!has));
@@ -300,7 +334,10 @@
     byId("rain-gap-out").value=project.rain.spacing+"%";
   }
   function rainThemeChanged(){
-    if(!rainOn()&&el["export-mode"].value==="video-direct"&&!videoIsSelected())
+    rainArea.end();
+    if(!rainOn()&&byId("tool-rain-scene").getAttribute("aria-pressed")==="true")byId("tool-media").click();
+    if(rainOn()){rainArea.refresh();rainBackground.refresh()}
+    if(!canvasOnly()&&el["export-mode"].value==="video-direct"&&!videoIsSelected())
       el["export-mode"].value="direct";
     if(!rainOn())return;
     byId("tool-lyrics").click();
@@ -357,7 +394,8 @@
       }catch(err){status("示例载入失败："+err.message,true)}
     };
   }
-  async function rainDirect(fps,duration) {
+  async function canvasDirect(fps,duration) {
+    const name=arcadeOn()?"电玩街机":"雨落成诗";
     const state={mode:"record",controller:new AbortController(),jobId:"",cancelled:false};
     const signal=state.controller.signal,api="/api/recordings";
     const post=(p,body)=>exportApi(p,{method:"POST",signal,body});
@@ -369,13 +407,13 @@
     mediaEl.pause();
     try{
       const support=await exportApi("/api/status",{signal});
-      if(!support.rainEngine)throw Error("请保存项目并重启 8771 开发版，载入雨落成诗合成服务。");
+      if(!support.rainEngine)throw Error("请保存项目并重启 8771 开发版，载入画布合成服务。");
       const created=await json(api,{duration,filename:fileStem(),rainFps:fps});
       state.jobId=created.id;
       const path=api+"/"+state.jobId;
       status("正在送入原始音轨……");await post(path+"/media",mediaFile);
-      const total=await window.encodeRain({project,lines:sortedLyrics(),parseTime,duration,fps,signal,
-        send:blob=>post(path+"/chunk",blob),progress:p=>status("雨落成诗 · "+fps+" 帧合成 "+Math.round(95*p)+"%")});
+      const total=await window.encodeRain({project,background:rainOn()?rainBackground:null,lines:sortedLyrics(),parseTime,duration,fps,signal,
+        send:blob=>post(path+"/chunk",blob),progress:p=>status(name+" · "+fps+" 帧合成 "+Math.round(95*p)+"%")});
       await json(path+"/finish",total);
       status("正在合并歌曲音轨……");
       while(true){
@@ -385,11 +423,11 @@
         await new Promise(resolve=>setTimeout(resolve,350));
       }
       signal.throwIfAborted();
-      downloadExport(path+"/download",state,fileStem()+"-雨落成诗.mp4");
-      status("雨落成诗 · "+fps+" 帧 MP4 已生成，正在下载。")
+      downloadExport(path+"/download",state,fileStem()+"-"+name+".mp4");
+      status(name+" · "+fps+" 帧 MP4 已生成，正在下载。")
     }catch(e){
       if(state.jobId&&!state.cancelled)exportApi(api+"/"+state.jobId+"/cancel",{method:"POST"}).catch(()=>{});
-      status(state.cancelled?"合成已停止。":"雨落成诗合成失败："+e.message,!state.cancelled)
+      status(state.cancelled?"合成已停止。":name+"合成失败："+e.message,!state.cancelled)
     }finally{
       exportState=null;unlock();el["cancel-export"].classList.add("hidden");updateTransport();drawPreview()
     }
@@ -397,7 +435,7 @@
 
 
   function videoIsSelected() {
-    if(rainOn())return false;
+    if(canvasOnly())return false;
     return mediaKind === "video" && project.visualSource === "video";
   }
 
@@ -419,6 +457,10 @@
     const vinyl = ["vinyl-player", "center-record"].includes(project.theme);
     const hydrogen = project.theme === "hydrogen-player";
     document.body.dataset.theme = project.theme;
+    if(arcadeOn()){
+      byId("tool-media").click();
+      arcadeEditor();
+    }else arcadePreview=null;
     rainThemeChanged();
     const picker = el["theme-select"];
     picker.querySelectorAll('[data-legacy-theme]').forEach(option => option.remove());
@@ -956,6 +998,35 @@
     return true;
   }
 
+  function importOnlineLyrics(mode, rows, updates) {
+    if (exportState) throw new Error("请等当前导出结束后再导入歌词。");
+    const current = project.lyrics;
+    let message;
+    if (mode === "fill") {
+      if (!updates.length) throw new Error("没有时间匹配的空白译文。");
+      for (const {index, text} of updates) current[index].translation = text;
+      message = "已补入 " + updates.length + " 句译文，原文与时间轴不变。";
+    } else {
+      const keep = mode === "append" ? current : [];
+      if (!rows.length || rows.length + keep.length > 1000) throw new Error("请检查歌词数量，最多支持 1000 句。");
+      const first = Math.max(Date.now(), ...current.map(l => Number(l.id) || 0)) + 1;
+      project.lyrics = keep.concat(rows.map((row, i) => ({...row, id:first + i})));
+      project.rain.pending = "";
+      project.rain.estimated = false;
+      if (!mediaEl) {
+        project.duration = Math.max(project.duration, parseTime(rows.at(-1).time) + 5);
+        el["song-duration"].value = formatTime(project.duration);
+        el.seek.max = String(project.duration);
+      }
+      message = "已从在线搜索导入 " + rows.length + " 句歌词。";
+    }
+    el["lyrics-file-name"].textContent = message;
+    saveDraft();
+    renderLyricEditor();
+    drawPreview();
+    status(message);
+  }
+
   function applyTranslations(text) {
     const resultEl = document.getElementById("translation-result");
     const lines = sortedLyrics();
@@ -1058,8 +1129,26 @@
     status("项目 JSON 已保存。歌曲文件需要下次重新导入。");
   }
 
-  function exportPng() {
+  async function exportPng() {
+    if(rainOn()&&rainBackground.issue())return status(rainBackground.issue(),true);
     if(rainOn()&&(!RainStudio.ready()||!hasRainWords()))return status("请先导入歌词，等待伞面和字体加载完成。",true);
+    if(rainOn()&&project.rain.backgroundName){
+      const snapshot=document.createElement("canvas"),p=project,time=currentTime;
+      snapshot.width=canvas.width;snapshot.height=canvas.height;
+      const renderer=RainStudio.create(),name=fileStem();
+      renderer.configure(p,sortedLyrics(),parseTime,Number.isFinite(mediaEl?.duration)?mediaEl.duration:p.duration,false);
+      let reader;
+      try{
+        reader=await rainBackground.reader();
+        renderer.render(snapshot.getContext("2d"),time,await reader.frame(time));
+        const blob=await new Promise(resolve=>snapshot.toBlob(resolve,"image/png"));
+        if(!blob)throw Error("无法生成图片。");
+        downloadBlob(blob,name+"-"+formatTime(time).replace(/:/g,"-")+".png");
+        status("已导出当前画面 PNG。");
+      }catch(err){status("背景截图失败，"+err.message,true)}
+      finally{reader?.close()}
+      return;
+    }
     pendantUi?.setSuspend(true);
     drawPreview();
     canvas.toBlob(blob => {
@@ -1135,10 +1224,16 @@
     let audioMix = null;
     try {
       await pendantUi.prepareAudio();
+      if(rainOn()&&project.rain.backgroundName){
+        currentTime=0;
+        await rainBackground.rewind(state.controller.signal);
+        state.controller.signal.throwIfAborted();
+        drawPreview();
+      }
       canvasStream = canvas.captureStream(30);
       const createdPromise = exportApi("/api/recordings", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ duration, filename: fileStem(), ...(rainOn()?{rainRecord:true}:{}) })
+        body: JSON.stringify({ duration, filename: fileStem(), ...(canvasOnly()?{rainRecord:true}:{}) })
       });
       state.jobReady = createdPromise.then(created => {
         state.jobId = created.id;
@@ -1297,12 +1392,16 @@
 
   async function exportVideo() {
     if (exportState) return;
-    if(rainOn()){
-      if(!hasRainWords()||!RainStudio.ready())return status("请先导入歌词，等待伞面和字体加载完成。",true);
+    if(canvasOnly()){
+      if(rainOn()&&rainBackground.issue())return status(rainBackground.issue(),true);
+      rainArea.end();
+      if(rainOn()&&(!hasRainWords()||!RainStudio.ready()))return status("请先导入歌词，等待伞面和字体加载完成。",true);
       if(!mediaFile||!Number.isFinite(mediaEl?.duration)||mediaEl.duration<=0||mediaEl.duration>3600)return status("请载入不超过 60 分钟的音频或视频。",true);
-      if(project.fonts.rainLyric&&!studioFonts.get(project.fonts.rainLyric))return status("请重新导入自选字体或选择内置字体。",true);
+      if(arcadeOn()&&!ArcadeStudio.timeline(project.lyrics,parseTime,mediaEl.duration,project.arcade.mode).length)
+        return status("请添加至少一句时间在素材范围内的原文歌词。",true);
+      if(rainOn()&&project.fonts.rainLyric&&!studioFonts.get(project.fonts.rainLyric))return status("请重新导入自选字体或选择内置字体。",true);
       if(el["export-mode"].value==="record")return exportRecordedVideo();
-      return rainDirect(el["export-mode"].value==="video-direct"?60:30,mediaEl.duration);
+      return canvasDirect(el["export-mode"].value==="video-direct"?60:30,mediaEl.duration);
     }
     if (!pendantUi.assetsReady()) return status("挂件素材尚未载入完成，请稍后再试；若读取失败请删除后重新导入。", true);
     if (flowBackgroundLoading || vinylMotionLoading) return status("背景素材正在载入，请稍后再导出。", true);
@@ -1363,7 +1462,7 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           duration, ...(times ? { times } : {}), useVideo: cutVideoHole, placement, filename: fileStem(),
-          project: { ...project, ...(project.theme==="liubai"?{liubaiRender:Liubai.prepare(liubaiOptions(),duration,fastVideo?60:30)}:{}), fonts: Object.fromEntries(studioFonts.rolesFor(project.theme)
+          project: { ...project, rain:undefined, ...(project.theme==="liubai"?{liubaiRender:Liubai.prepare(liubaiOptions(),duration,fastVideo?60:30)}:{}), fonts: Object.fromEntries(studioFonts.rolesFor(project.theme)
             .filter(role => project.fonts[role]).map(role => [role, project.fonts[role]])), coverData: cutVideoHole || project.theme==="liubai" ? "" : project.coverData,
             pendants: {[project.theme]: activePendants.map(({data,...item})=>({...item,mime:data.slice(5,data.indexOf(';'))}))} }
         }),
@@ -1959,15 +2058,24 @@
     layoutUi?.refresh();
     const customized = Object.values(project.layouts?.[project.theme] || {}).some(t => t.x || t.y || t.scale !== 1 || !t.visible);
     const directOption = el["export-mode"].querySelector('option[value="video-direct"]');
-    directOption.textContent = rainOn()?"雨落合成 60 帧":"视频直合 60 帧";
+    directOption.textContent = arcadeOn()?"电玩合成 60 帧":rainOn()?"雨落合成 60 帧":"视频直合 60 帧";
     document.getElementById("layout-export-note").classList.toggle("hidden", !customized);
     const W = canvas.width;
     const H = canvas.height;
     const palette = themeColors();
+    if(arcadeOn()){
+      arcadePreview ||= ArcadeStudio.create();
+      const duration=Number.isFinite(mediaEl?.duration)?mediaEl.duration:project.duration;
+      arcadePreview.configure(project,project.lyrics,parseTime,duration);
+      arcadePreview.render(ctx,currentTime);
+      return;
+    }
     if(rainOn()){
       const empty=!project.lyrics.length&&!mediaFile;
       rainPreview.configure(project,sortedLyrics(),parseTime,Number.isFinite(mediaEl?.duration)?mediaEl.duration:project.duration,empty);
-      rainPreview.render(ctx,empty?5.37:currentTime);return;
+      const source=rainBackground.preview();
+      rainBackground.sync();
+      rainPreview.render(ctx,empty?5.37:currentTime,source);return;
     }
     if (project.theme === "liubai") {
       Liubai.draw(ctx, liubaiOptions());
@@ -2125,7 +2233,8 @@
   function animationLoop() {
     pendantUi?.sync();
     syncFlowBackground(); syncVinylMotion();
-    if (!rainOn() && mediaEl === video && !video.paused && typeof video.requestVideoFrameCallback === "function") {
+    if(!rainOn()||!mediaEl||mediaEl.paused)rainBackground.sync();
+    if (!canvasOnly() && mediaEl === video && !video.paused && typeof video.requestVideoFrameCallback === "function") {
       currentTime=video.currentTime;
       if (window.SongcutPendants.hasActiveMotion(project,currentTime)) {
         cancelVideoFrameDraw();
@@ -2186,6 +2295,7 @@
     const pendantButton = document.getElementById("pendant-edit");
     const pressed = button => button.getAttribute("aria-pressed") === "true";
     function selectTool(tab) {
+      if(tab.id!=="tool-rain-scene"&&!tab.disabled)rainArea.end();
       if (tab.disabled || pressed(tab)) return;
       for (const button of tabs) {
         button.setAttribute("aria-pressed", String(button === tab));
@@ -2465,7 +2575,7 @@
       : project.theme === "vinyl-player" ? vinylTheme.LABEL
       : project.theme === "hydrogen-player" ? hydrogenTheme.ART : coverFrame;
     const insideCover = point => {
-      if (rainOn() || layoutUi?.editing() || !layout.transform(project,"cover").visible) return false;
+      if (canvasOnly() || layoutUi?.editing() || !layout.transform(project,"cover").visible) return false;
       const frame = activeFrame();
       if (["vinyl-player", "center-record"].includes(project.theme)) {
         return Math.hypot(point.x - frame.cx, point.y - frame.cy) <= frame.radius;
@@ -2685,6 +2795,7 @@
           if (exportState) return;
           clearFlowBackground(); clearVinylMotion();
           project = next;
+          rainBackground.restore();
           pendantUi?.clearCache(); pendantUi?.refresh();
           flowBackgroundStatus(); vinylMotionStatus();
           loadCoverData(project.coverData);
@@ -2806,7 +2917,9 @@
   bindVideoFraming();
   bindVinylBackground();
   bindControls();
+  window.SongcutLyricSearch?.attach({project: () => project, apply: importOnlineLyrics});
   bindEditorPanels();
+  rainBackground.restore();
   bindFileDrops();
   loadCoverData(project.coverData);
   loadVinylBackgroundData(project.vinylBackgroundData);

@@ -1,0 +1,64 @@
+#panel-lyrics .editor-section-title {gap: 10px; flex-wrap: wrap}
+#panel-lyrics #line-count {margin-right: auto}
+#ls-open {padding: 6px 10px; min-height: 32px; color:var(--accent)}
+#ls-dialog {
+  margin:auto; width:min(900px,96vw); max-width:none; max-height:93dvh;
+  padding:23px 24px 18px; border:1px solid var(--line); border-radius:8px;
+  color:var(--ink); background:white; box-shadow:0 20px 72px #10182738;
+  font:14px/1.5 var(--ui-sans); overscroll-behavior:contain;
+}
+#ls-dialog::backdrop {background:rgba(20,25,32,.42)}
+#ls-dialog [hidden] {display:none!important}
+#ls-dialog header,#ls-dialog footer,#ls-dialog form,#ls-dialog h3 {
+  display:flex; align-items:center; gap:10px;
+}
+#ls-dialog header {justify-content:space-between;margin-bottom:17px}
+#ls-dialog h2 {font:700 22px/1.3 var(--ui-sans);margin:0;letter-spacing:-.03em}
+#ls-close {font:24px/1 var(--ui-sans);width:32px;height:32px;color:var(--muted);background:none;border:0;cursor:pointer}
+#ls-close:hover {background:var(--soft);color:var(--ink)}
+#ls-dialog :is(input[type=search],select) {
+  border:1px solid #cdd1d6;background:white; padding:0 10px; border-radius:4px;
+  width:auto;height:38px; font:14px var(--ui-sans);color:var(--ink);min-width:0;
+}
+#ls-dialog #ls-query {flex:1}
+#ls-dialog .button {min-height:38px;padding-inline:19px}
+#ls-dialog .button:disabled {opacity:.48;cursor:not-allowed}
+#ls-dialog .ls-tip,#ls-status {font:13px/1.55 var(--ui-sans);color:var(--muted);margin:9px 0 16px}
+#ls-dialog .ls-columns {display:grid;grid-template-columns:40% minmax(0,1fr);border:1px solid var(--line)}
+#ls-dialog .ls-columns section {min-width:0;padding:0;margin:0}
+#ls-dialog .ls-columns section + section {border-left:1px solid var(--line)}
+#ls-dialog h3 {padding:10px 15px;font:600 13px var(--ui-sans);margin:0;background:var(--soft);border-bottom:1px solid var(--line)}
+#ls-dialog h3 span {font:12px var(--ui-mono);color:var(--muted);margin-left:auto}
+#ls-dialog .ls-scroll {height:clamp(172px,43dvh,418px);overflow:auto;overscroll-behavior:contain}
+#ls-dialog .ls-hint {margin:24px 18px;color:var(--muted);font-size:13px}
+#ls-dialog .ls-song {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:baseline;
+  padding:13px 16px;background:white;width:100%;text-align:left;cursor:pointer;
+  color:var(--ink);border:0;border-bottom:1px solid var(--line);font:14px/1.45 var(--ui-sans);
+}
+#ls-dialog .ls-song:hover {background:var(--soft)}
+#ls-dialog .ls-song[aria-pressed=true] {box-shadow:inset 3px 0 var(--accent);background:#fff4f1}
+#ls-dialog .ls-song:focus-visible {outline-offset:-3px}
+#ls-dialog .ls-song strong,#ls-dialog small {overflow-wrap:anywhere}
+#ls-dialog .ls-song :is(small,span) {grid-column:1/-1}
+#ls-dialog .ls-song span {font-size:11px;color:var(--muted)}
+#ls-dialog .ls-song[aria-pressed=true] span {color:var(--accent)}
+#ls-dialog time {font:12px var(--ui-mono);color:var(--muted);white-space:nowrap}
+#ls-dialog .ls-line {display:grid;grid-template-columns:84px minmax(0,1fr);align-items:baseline;overflow-wrap:anywhere;gap:8px;padding:9px 15px;border-bottom:1px solid var(--soft)}
+#ls-dialog small {display:block;font-size:13px;color:var(--muted);margin-top:2px}
+#ls-status {min-height:21px;margin:11px 0}
+#ls-status.ls-warn {color:#b4301e}
+#ls-dialog footer {flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;justify-content:flex-end}
+#ls-dialog .ls-credit {font-size:12px;color:var(--muted);margin-right:auto}
+#ls-dialog a {color:inherit;text-underline-offset:3px}
+#ls-bilingual {display:flex;align-items:center;gap:6px;color:var(--ink);font-size:13px;cursor:pointer}
+#ls-translation {accent-color:var(--accent);width:15px;height:15px;margin:0}
+@media (max-width:680px) {
+  #ls-dialog {padding:14px}
+  #ls-dialog form {display:grid;grid-template-columns:1fr auto}
+  #ls-dialog #ls-query {grid-row:1;grid-column:1/-1;width:100%}
+  #ls-dialog .ls-columns {grid-template-columns:100%}
+  #ls-dialog .ls-columns section + section {border-left:none;border-top:1px solid var(--line)}
+  #ls-dialog .ls-scroll {height:19dvh}
+  #ls-dialog .ls-credit {width:100%}
+}

@@ -8,7 +8,9 @@
   <link rel="stylesheet" href="styles.css?v=type-size1">
   <link rel="stylesheet" href="clip-panel.css?v=wave-edit1">
   <link rel="stylesheet" href="studio-swiss.css?v=liubai1">
-  <link rel="stylesheet" href="rain.css?v=rain1">
+  <link rel="stylesheet" href="arcade.css?v=1">
+  <link rel="stylesheet" href="rain.css?v=scene1">
+  <link rel="stylesheet" href="lyric-search.css?v=1">
 </head>
 <body>
   <header class="topbar workbench-header">
@@ -40,13 +42,16 @@
   <main id="workspace-studio" class="workspace workbench-view" aria-label="歌切制作">
     <section class="preview-column" aria-label="视频预览">
       <div class="section-heading">
-        <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option></select></label></div>
+        <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option><option value="arcade">电玩街机</option></select></label></div>
         <div class="layout-toolbar studio-preview-tools">
           <button id="export-png" class="button ghost" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5M16 8h.1"/></svg>导出 PNG</button>
           <button id="layout-edit" class="button ghost" type="button" aria-pressed="false">编辑排版</button>
         </div>
       </div>
-      <div class="canvas-frame"><div class="canvas-stage"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg><svg id="pendant-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="挂件拖动区域"></svg></div></div>
+      <div class="canvas-frame"><div class="canvas-stage"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas><div class="rain-only" id="rain-overlay" tabindex="0" role="group" aria-label="拖动框选歌词区域，方向键微调，回车完成，Esc 取消" hidden>
+          <div id="rain-box" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
+          <span>拖动框选歌词区域</span>
+        </div><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg><svg id="pendant-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="挂件拖动区域"></svg></div></div>
       <div class="transport">
         <button id="prev-line" type="button" title="上一句" aria-label="上一句"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
         <button id="play-toggle" title="播放或暂停（空格）" aria-keyshortcuts="Space" class="play-button" type="button" aria-label="播放"><svg class="transport-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.8c0-1.1 1.2-1.7 2.2-1.1l8.1 5.1a1.4 1.4 0 0 1 0 2.4l-8.1 5.1A1.4 1.4 0 0 1 8 17.2z"/></svg></button>
@@ -68,6 +73,7 @@
         <button type="button" id="tool-media" aria-controls="panel-media" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6V4h7l2 3h9v4M3 6v13h16l3-9H6l-3 9"/></svg>素材</button>
         <button type="button" id="tool-lyrics" aria-controls="panel-lyrics" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 10h10M5 15h14M5 20h8"/></svg>歌词</button>
         <button type="button" id="tool-layout" aria-controls="panel-layout" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM10 4v16M10 11h11"/></svg>排版</button>
+        <button type="button" class="rain-only" id="tool-rain-scene" aria-controls="panel-rain-scene" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="9" r="1.5"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>画面</button>
         <button type="button" id="tool-fonts" aria-controls="panel-fonts" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5h16v3M12 5v15M8 20h8"/></svg>字体</button>
         <button type="button" id="tool-pendants" aria-controls="panel-pendants" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h7l6-6zM14 20v-4a2 2 0 0 1 2-2h4M8 9h.1M13 9h.1M8 13q2 2 4 0"/></svg>挂件</button>
       </nav>
@@ -77,8 +83,8 @@
         <div class="editor-section-title"><h3>导入素材</h3><small>支持拖入文件</small></div>
         <div class="rain-only">
           <strong>02　选择剪好的片段</strong>
-          <p class="field-note" id="rain-source">视频只取声音，保留雨伞画面。</p>
-          <div class="rain-actions"><button type="button" class="button ghost" data-rain-go="lyrics">回到歌词</button><button type="button" class="button ghost" data-rain-go="fonts">选择字体 →</button></div>
+          <p class="field-note" id="rain-source">此处的视频只取声音。背景请在「画面」中选择。</p>
+          <div class="rain-actions"><button type="button" class="button ghost" data-rain-go="lyrics">回到歌词</button><button type="button" class="button ghost" data-rain-go="rain-scene">背景与区域 →</button></div>
         </div>
         <div class="upload-grid">
           <label class="upload-box" for="media-input"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V5l11-2v12M9 8l11-2M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><strong>导入音频</strong><small id="media-name">MP3、WAV 等格式</small></label>
@@ -103,6 +109,20 @@
           <p id="visual-help" class="field-note">导入视频或封面后，可在预览中的画面上拖动，并用滑杆或鼠标滚轮缩放。</p>
         </div>
       </section>
+      <section id="arcade-controls" class="editor-section">
+        <div class="editor-section-title"><h3>电玩玩法</h3><small>1 BIT / 640 × 360</small></div>
+        <div class="arcade-grid" role="group" aria-label="电玩玩法">
+          <button type="button" data-arcade="mix"><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M1 1h10v7H1zm12 0h10v7H13zM1 10h10v7H1zm12 0h10v7H13z"/></svg>自动串烧<small>01 → 04</small></button>
+          <button type="button" data-arcade="bricks"><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M0 0h7v3H0zm9 0h7v3H9zm9 0h6v3h-6zM0 5h7v3H0zm18 0h6v3h-6zm-7 5h3v3h-3zM6 15h12v3H6z"/></svg>打砖块</button>
+          <button type="button" data-arcade="snake"><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M1 13h4v4H1zm6 0h4v4H7zm0-6h4v4H7zm0-6h4v4H7zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>方块贪吃蛇</button>
+          <button type="button" data-arcade="push"><svg viewBox="0 0 24 18" aria-hidden="true"><path fill-rule="evenodd" d="M5 1h3v2h3v4H9V5H8v10H6v2H0v-5h5zm8 5h11v11H13zm2 2v7h7V8z"/></svg>音符推箱子</button>
+          <button type="button" data-arcade="drop"><svg viewBox="0 0 24 18" aria-hidden="true"><path d="M4 0h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zm-6 6h4v4h-4zM1 13h22v4H1z"/></svg>落字消除</button>
+        </div>
+        <p id="arcade-caption" aria-live="polite"></p>
+        <div class="arcade-tools"><button class="button ghost" id="arcade-shuffle" type="button">换一组动作</button><output id="arcade-seed" aria-label="动作编号"></output></div>
+        <p class="field-note">按原文时间轴出字。视频只取音轨，不加游戏音效。动作编号随项目保存。</p>
+      </section>
+
       <section class="editor-section" id="lb-panel" hidden>
         <div class="editor-section-title"><h3>留白</h3><button type="button" class="button ghost" id="lb-reset">恢复当前搭配</button></div>
         <div class="fields two">
@@ -237,6 +257,34 @@
         <p id="pendant-status" class="field-note" role="status"></p>
       </section>
 
+      <div id="panel-rain-scene" class="rain-only tool-panel" aria-labelledby="tool-rain-scene" hidden>
+        <section class="editor-section">
+          <div class="editor-section-title"><h3>画面背景</h3><small>等比铺满 · 居中裁切</small></div>
+          <input id="rain-bg-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.mp4,.webm,.mov,.m4v" hidden>
+          <div class="rain-pair">
+            <button id="rain-bg-choose" class="button" type="button">选择背景</button>
+            <button id="rain-bg-clear" class="button ghost" type="button">恢复伞面</button>
+          </div>
+          <p id="rain-bg-status" role="status"></p>
+          <p class="field-note">可选图片、视频或 GIF。动态背景静音循环，重新打开项目时需补选文件。</p>
+          <label class="rain-shade-label" for="rain-shade">背景压暗<output id="rain-shade-value" for="rain-shade">0%</output></label>
+          <input id="rain-shade" type="range" min="0" max="80" step="1" value="0">
+        </section>
+        <section class="editor-section">
+          <div class="editor-section-title"><h3>歌词出现区域</h3><small id="rain-size">原版落点</small></div>
+          <div class="rain-pair">
+            <button id="rain-edit" type="button" class="button" aria-pressed="false" aria-controls="rain-overlay">框选区域</button>
+            <button id="rain-all" type="button" class="button ghost" aria-pressed="false">全画布随机</button>
+          </div>
+          <p id="rain-position-note" class="field-note" aria-live="polite"></p>
+          <button id="rain-redraw" type="button" class="button ghost" hidden>重新框选</button>
+          <div class="rain-pair">
+            <button id="rain-shuffle" class="button ghost" type="button">换一组位置</button>
+            <button id="rain-reset-area" class="button ghost" type="button">恢复原版落点</button>
+          </div>
+        </section>
+      </div>
+
       <div id="panel-fonts" class="tool-panel" hidden>
       <section class="editor-section rain-only" id="rain-choices">
         <div class="editor-section-title"><h3>03　雨落成诗 · 手写字体</h3></div>
@@ -255,11 +303,14 @@
       </div>
 
       <section id="panel-lyrics" class="editor-section tool-panel lyrics-section" hidden>
-        <div class="editor-section-title"><h3>歌词时间线</h3><span id="line-count" class="count">0 行</span></div>
+        <div class="editor-section-title"><h3>歌词时间线</h3><span id="line-count" class="count">0 行</span>
+          <button id="ls-open" class="button" type="button" aria-haspopup="dialog" aria-controls="ls-dialog"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>搜索歌词</button>
+        </div>
         <p class="field-note">每行写一个出现时间。播放时点“取当前时间”即可快速打点。</p>
         <div class="rain-only" id="rain-stage">
           <strong>01　先导入歌词</strong>
           <p class="field-note">每行一句，支持粘贴或导入 TXT / LRC。按句长估算逐字节奏，仅显示原文。切换主题会保留当前歌词与素材。</p>
+          <div id="rain-missing" role="status" hidden></div>
           <div id="rain-hint" role="status"></div>
           <div class="rain-actions"><button id="rain-sample" type="button" class="button ghost">载入示例</button><button class="button ghost" type="button" data-rain-go="media" id="rain-media">选择片段 →</button><button type="button" class="button ghost" data-rain-go="fonts">选字体</button></div>
         </div>
@@ -441,6 +492,29 @@
     </div>
   </main>
 
+  <dialog id="ls-dialog" aria-labelledby="ls-title">
+    <header><h2 id="ls-title">搜索歌词</h2><button id="ls-close" type="button" aria-label="关闭歌词搜索">×</button></header>
+    <form id="ls-form">
+      <select id="ls-source" aria-label="关键词来源"><option value="netease">网易云音乐</option><option value="lrclib">LRCLIB</option></select>
+      <input autofocus type="search" id="ls-query" aria-label="歌名、歌手或单曲链接" placeholder="输入歌名、歌手或粘贴单曲链接" maxlength="2048" autocomplete="off" required>
+      <button type="submit" class="button primary">搜索</button>
+    </form>
+    <p class="ls-tip">单曲完整链接自动识别网易云、QQ 音乐和汽水音乐。仅在查询时联网，音视频留在本机。</p>
+    <div class="ls-columns">
+      <section><h3>歌曲版本 <span id="ls-total"></span></h3><div id="ls-results" class="ls-scroll"></div></section>
+      <section><h3>歌词预览 <span id="ls-count"></span></h3><div id="ls-preview" class="ls-scroll"></div></section>
+    </div>
+    <div id="ls-status" role="status" aria-live="polite"></div>
+    <footer>
+      <div class="ls-credit">部分功能改编自 <a href="https://github.com/jitwxs/163MusicLyrics" target="_blank" rel="noreferrer">163MusicLyrics</a> · <a href="163MusicLyrics-LICENSE.txt" target="_blank" rel="noopener">Apache 2.0</a></div>
+      <label id="ls-bilingual" hidden><input id="ls-translation" type="checkbox" checked> 同时导入译文</label>
+      <select id="ls-action" aria-label="歌词导入方式" hidden>
+        <option value="">选择导入方式</option><option value="fill">只补空白翻译</option>
+        <option value="append">追加到时间线</option><option value="replace">替换全部歌词</option>
+      </select>
+      <button type="button" class="button primary" id="ls-import" disabled>导入歌词</button>
+    </footer>
+  </dialog>
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
   <script src="lyric-parser.js?v=20261213-paste1"></script>
@@ -465,8 +539,12 @@
   <script src="clip-wave-edit.js?v=source1"></script>
   <script src="clip-panel.js?v=desk3"></script>
   <script src="liubai.js?v=1"></script>
-  <script src="rain-theme.js?v=rain1"></script>
-  <script src="rain-export.js?v=rain1"></script>
-  <script src="app.js?v=20261213-paste1"></script>
+  <script src="rain-scene.js?v=scene1"></script>
+  <script src="rain-background.js?v=scene1"></script>
+  <script src="rain-theme.js?v=scene1"></script>
+  <script src="arcade-engine.js?v=1"></script>
+  <script src="rain-export.js?v=scene1"></script>
+  <script src="lyric-search.js?v=1"></script>
+  <script src="app.js?v=20261217-scene1"></script>
 </body>
 </html>

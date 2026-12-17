@@ -1,0 +1,20 @@
+body:not([data-theme="arcade"]) #arcade-controls,
+body[data-theme="arcade"] :is(#tool-pendants,#tool-layout,#tool-fonts,#layout-edit,.visual-controls,.cover-upload,.backdrop-section,.lyric-display-control,.translation-import,.song-extra,label:has(#song-album)){display:none!important}
+body[data-theme="arcade"] .tool-tabs,body[data-theme="arcade"] #panel-media .upload-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-theme="arcade"] #preview{cursor:default;image-rendering:pixelated}
+body[data-theme="arcade"] .canvas-stage{background:black}
+#arcade-controls .editor-section-title{align-items:center}
+#arcade-controls .editor-section-title small{font:12px var(--ui-mono);letter-spacing:.08em}
+#arcade-controls .arcade-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
+.arcade-grid button{display:flex;align-items:center;justify-content:flex-start;gap:10px;background:#fff;color:var(--ink);border:1px solid #cdd1d5;padding:12px 10px;font:600 14px var(--ui-sans);cursor:pointer}
+.arcade-grid button:first-child{grid-column:1/-1}
+.arcade-grid button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white;box-shadow:inset 3px 0 var(--accent)}
+.arcade-grid button:hover,.arcade-grid button:focus-visible{border-color:var(--accent)}
+.arcade-grid button:disabled{cursor:default;opacity:.72}
+.arcade-grid svg{width:24px;height:18px;fill:currentColor;flex:none}
+.arcade-grid small{font:12px var(--ui-mono);margin-left:auto;letter-spacing:.05em}
+#arcade-caption{color:#454c53;font-size:13px;line-height:1.65;margin:8px 0 13px;min-height:3.3em}
+#arcade-controls .arcade-tools{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+#arcade-controls .arcade-tools output{font:12px var(--ui-mono);color:var(--muted)}
+#arcade-controls .button{height:34px;padding:6px 12px;font-size:13px}
+#arcade-controls .field-note{margin:10px 0 0;font-size:12px;line-height:1.7}

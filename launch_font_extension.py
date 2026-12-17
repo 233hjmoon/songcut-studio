@@ -27,7 +27,7 @@ def read_local_status(path):
 def is_pilot():
     status = read_local_status('api/status')
     required = {'studioBuild': BUILD_ID, 'waveformDetail': 1, 'fontSizeEngine': 1, 'liubaiEngine': 1,
-                'orderedClipEngine': 1, 'hydrogenLyricLayout': 2, 'rainEngine': 1}
+                'orderedClipEngine': 1, 'hydrogenLyricLayout': 2, 'rainEngine': 1, 'lyricSearchEngine': 1}
     return all(status.get(key) == version for key, version in required.items())
 
 

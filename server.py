@@ -30,6 +30,7 @@ from layout_render import has_custom_layout
 from layout_fast_export import render_fast_job
 from studio_fonts import FONT_LIMIT, StudioFonts, assignments, font_sizes, save_face
 from pendant_export import active_pendants
+from lyric_search import LookupFailed, request_lyrics
 
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
@@ -537,7 +538,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == ["api", "status"]:
-            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1, "fontSizeEngine": 1, "rainEngine": 1, "liubaiEngine": 1, "hydrogenLyricLayout": 2, "clipEngine": 1, "precisionClipEngine": 1, "waveformEngine": 1, "waveformDetail": 1, "clipAudioDelay": 1, "orderedClipEngine": 1, "studioBuild": "songcut-font-studio-v7"})
+            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1, "fontSizeEngine": 1, "rainEngine": 1, "liubaiEngine": 1, "lyricSearchEngine": 1, "hydrogenLyricLayout": 2, "clipEngine": 1, "precisionClipEngine": 1, "waveformEngine": 1, "waveformDetail": 1, "clipAudioDelay": 1, "orderedClipEngine": 1, "studioBuild": "songcut-font-studio-v7"})
         if len(parts) == 4 and parts[:2] == ["api", "waveforms"] and parts[3] == "status":
             try:
                 job = self._job(parts)
@@ -604,6 +605,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(403, {"error": "只允许本机页面调用合成服务"})
         parts = urlparse(self.path).path.strip("/").split("/")
         try:
+            if len(parts) == 3 and parts[:2] == ["api", "lyrics"] and parts[2] in {"search", "lookup"}:
+                if origin not in {f"http://localhost:{port}", f"http://127.0.0.1:{port}"}:
+                    return self._send_json(403, {"error": "仅制作台本机页面可以搜索歌词。"})
+                if self.headers.get_content_type() != "application/json" or int(self.headers.get("Content-Length", "0")) > 16384:
+                    return self._send_json(400, {"error": "歌词搜索请求格式或长度无效。"})
+                try:
+                    reply = request_lyrics(parts[2], self._read_json())
+                except LookupFailed as exc:
+                    return self._send_json(502, {"error": str(exc)})
+                return self._send_json(200, reply)
             if parts == ["api", "gif-preview"]:
                 return self._convert_gif_preview()
             if parts == ["api", "pendant-gif"]:
