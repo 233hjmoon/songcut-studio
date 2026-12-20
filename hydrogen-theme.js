@@ -259,6 +259,11 @@
     if (!lines.length) write("lyric", "导入歌词后，会在这里逐句显示", LYRICS.textX, LYRICS.focus + 12, 28, LYRICS.textWidth, muted);
     for (const row of layoutPrepared(cachedRows, seconds, project.lyricDisplay === "scroll").rows) {
       ctx.globalAlpha = row.alpha;
+      const lyric=lines[row.index];
+      if(row.active&&lyric.wordMs){
+        const f=root.SongcutTiming.fraction(lyric,row.time,cachedRows[row.index+1]?.time??Infinity,seconds,s=>s.length);
+        if(f!=null)row.fill=.018+.982*f;
+      }
       const fillWidth = Math.round(LYRICS.width * row.fill);
       const faceTop = row.top - row.lift, faceHeight = row.height - 10;
       if (fillWidth > 0) {

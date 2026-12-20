@@ -1,6 +1,8 @@
 """Prepare one accurately cut video clip for the studio."""
 
 import json
+from concert_mix import mixed_command, mute_filter
+from clip_tools import gain_filter, master, splice
 import math
 from pathlib import Path
 import subprocess
@@ -67,43 +69,74 @@ def media_info(probe, source, label):
     return kinds, duration
 
 
+def clip_graph(cmd, graph, job, video, audio):
+    mask = mute_filter(job, 0, 0, job["duration"]) if audio else ""
+    if audio:
+        mask += gain_filter(job, 0, 0, job["duration"]) + master(job)
+    if mask:
+        graph.append(f"{audio}anull{mask}[masked]")
+        audio = "[masked]"
+        script = job["path"] / "mute.ffgraph"
+        script.write_text(";".join(graph), encoding="ascii")
+        cmd.extend(["-filter_complex_script", str(script)])
+    else:
+        cmd.extend(["-filter_complex", ";".join(graph)])
+    if not job.get("listen"):
+        cmd.extend(["-map", video])
+    if audio:
+        cmd.extend(["-map", audio, "-c:a", "aac", "-b:a", "192k"])
+
+
 def precise_clip_command(ffmpeg, job, original_audio):
     start = job["clip_start"]
     duration = job["duration"]
     slices = job["kept"]
     accompaniment = job.get("accompaniment")
-    keep_original = original_audio and not accompaniment
+    video_enabled = not job.get("listen")
+    keep_original = original_audio and not accompaniment and "mix" not in job
     cmd = [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
            "-ss", f"{start:.6f}", "-t", f'{job["clip_source_duration"]:.6f}', "-i", str(job["source"])]
+    if not video_enabled and not keep_original and not accompaniment and "mix" not in job:
+        raise ValueError("这份录播没有可试听的音轨")
     graph = []
     concat_inputs = []
     count = len(slices)
     if count > 1:
-        graph.append(f"[0:v:0]split={count}" + "".join(f"[vs{i}]" for i in range(count)))
+        if video_enabled:
+            graph.append(f"[0:v:0]split={count}" + "".join(f"[vs{i}]" for i in range(count)))
         if keep_original:
             graph.append(f"[0:a:0]asplit={count}" + "".join(f"[as{i}]" for i in range(count)))
     for i, (first, last) in enumerate(slices):
         video = f"[vs{i}]" if count > 1 else "[0:v:0]"
         video_label = f"v{i}" if count > 1 else "vout"
-        graph.append(f"{video}trim=start={first - start:.6f}:end={last - start:.6f},"
-                     f"setpts=PTS-STARTPTS,pad=ceil(iw/2)*2:ceil(ih/2)*2[{video_label}]")
-        concat_inputs.append(f"[{video_label}]")
+        if video_enabled:
+            graph.append(f"{video}trim=start={first - start:.6f}:end={last - start:.6f},"
+                         f"setpts=PTS-STARTPTS,pad=ceil(iw/2)*2:ceil(ih/2)*2[{video_label}]")
+            concat_inputs.append(f"[{video_label}]")
         if keep_original:
             audio = f"[as{i}]" if count > 1 else "[0:a:0]"
             audio_label = f"a{i}" if count > 1 else "aout"
-            graph.append(f"{audio}atrim=start={first - start:.6f}:end={last - start:.6f},asetpts=PTS-STARTPTS[{audio_label}]")
+            fade = splice(job, last-first, i>0, i<count-1)
+            graph.append(f"{audio}atrim=start={first - start:.6f}:end={last - start:.6f},asetpts=PTS-STARTPTS{fade}[{audio_label}]")
             concat_inputs.append(f"[{audio_label}]")
-    if count > 1:
-        graph.append("".join(concat_inputs) + f"concat=n={count}:v=1:a={int(keep_original)}[vout]" +
-                     ("[aout]" if keep_original else ""))
+    if count > 1 and concat_inputs:
+        # Coupled concat pads sound to the next video frame at each edit.
+        # Concatenate independently so sub-frame cuts match the audio preview.
+        if video_enabled and keep_original and (job.get("sound") or job.get("gains")):
+            graph.append("".join(concat_inputs[::2]) + f"concat=n={count}:v=1:a=0[vout]")
+            graph.append("".join(concat_inputs[1::2]) + f"concat=n={count}:v=0:a=1[aout]")
+        else:
+            graph.append("".join(concat_inputs) + f"concat=n={count}:v={int(video_enabled)}:a={int(keep_original)}" +
+                         ("[vout]" if video_enabled else "") + ("[aout]" if keep_original else ""))
     if accompaniment:
         offset = job["accompaniment_start"]
         delay = f"adelay={round(-offset * 1000)}:all=1," if offset < 0 else ""
         cmd.extend(["-ss", f'{max(0, offset):.6f}', "-t", f"{duration:.6f}", "-i", str(accompaniment)])
         graph.append(f"[1:a:0]asetpts=PTS-STARTPTS,{delay}apad=whole_dur={duration:.6f},atrim=duration={duration:.6f}[aout]")
-    cmd.extend(["-filter_complex", ";".join(graph), "-map", "[vout]"])
-    if keep_original or accompaniment:
-        cmd.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"])
+    if "mix" in job:
+        mixed_command(cmd, job, graph, original_audio)
+    else:
+        clip_graph(cmd, graph, job, "[vout]", "[aout]" if keep_original or accompaniment else None)
     return cmd + [
         "-t", f"{duration:.6f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
         "-pix_fmt", "yuv420p", "-fps_mode", "vfr", "-map_chapters", "-1", "-movflags", "+faststart",
@@ -138,12 +171,16 @@ def ordered_clip_command(job, ffmpeg, audio):
         graph.append(f"[{i}:v:0]setpts=PTS-STARTPTS,pad=ceil(iw/2)*2:ceil(ih/2)*2[v{i}]")
         labels.append(f"[v{i}]")
         if audio:
-            graph.append(f"[{i}:a:0]asetpts=PTS-STARTPTS[a{i}]")
+            fade = splice(job, b-a, i>0, i<len(job["kept"])-1)
+            graph.append(f"[{i}:a:0]asetpts=PTS-STARTPTS{fade}[a{i}]")
             labels.append(f"[a{i}]")
-    graph.append("".join(labels) + f"concat=n={len(job['kept'])}:v=1:a={int(audio)}[v]" + ("[a]" if audio else ""))
-    cmd.extend(["-filter_complex_threads","1","-filter_complex",";".join(graph),"-map","[v]"])
-    if audio:
-        cmd.extend(["-map","[a]","-c:a","aac","-b:a","192k"])
+    if audio and (job.get("sound") or job.get("gains")):
+        graph.append("".join(labels[::2]) + f"concat=n={len(job['kept'])}:v=1:a=0[v]")
+        graph.append("".join(labels[1::2]) + f"concat=n={len(job['kept'])}:v=0:a=1[a]")
+    else:
+        graph.append("".join(labels) + f"concat=n={len(job['kept'])}:v=1:a={int(audio)}[v]" + ("[a]" if audio else ""))
+    cmd.extend(["-filter_complex_threads", "1"])
+    clip_graph(cmd, graph, job, "[v]", "[a]" if audio else None)
     return cmd + ["-c:v","libx264","-preset","veryfast","-crf","18","-pix_fmt","yuv420p",
                   "-fps_mode","vfr","-movflags","+faststart","-progress","pipe:1","-nostats",str(job["path"]/"output.mp4")]
 
@@ -153,7 +190,7 @@ def clip_job_command(job, ffmpeg):
     source_kinds = set()
     start = job["clip_start"]
     source_duration = job.get("clip_source_duration", job["duration"])
-    precise = len(job.get("kept", ())) > 1 or job.get("accompaniment")
+    precise = any(job.get(k) for k in ("listen","sound","gains","mutes")) or "mix" in job or len(job.get("kept", ())) > 1 or job.get("accompaniment")
     if probe.is_file():
         source_kinds, duration = media_info(probe, job["source"], "这份录播")
         if duration is not None and (start >= duration or start + source_duration > duration + .05):

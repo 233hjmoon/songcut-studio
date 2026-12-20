@@ -46,10 +46,12 @@
     ctx.beginPath(); ctx.moveTo(960,34); ctx.lineTo(980,135); ctx.lineTo(1001,188); ctx.lineTo(1094,270); ctx.stroke();
     ctx.fillStyle="#f8f7f5"; ctx.beginPath(); ctx.arc(960,34,16,0,Math.PI*2); ctx.fill();
     ctx.beginPath(); ctx.moveTo(1083,254); ctx.lineTo(1101,251); ctx.lineTo(1127,273); ctx.lineTo(1110,291); ctx.closePath(); ctx.fill();
-    function line(role,value,y,size,color,maxWidth) {
+    function line(role,value,y,size,color,maxWidth,source) {
       const css = size+"px 'Microsoft YaHei',sans-serif";
       ctx.font = root.SongcutStudioFonts?.select(project, role, css) || css; ctx.textAlign="center"; ctx.textBaseline="top"; ctx.fillStyle=color;
-      ctx.fillText(hydrogen.wrapText(value,s=>ctx.measureText(s).width,maxWidth,1)[0],960,y);
+      const text=hydrogen.wrapText(value,s=>ctx.measureText(s).width,maxWidth,1)[0];
+      if(source?.wordMs)root.SongcutTiming.sweep(ctx,text,960,y,opts.lines,opts.lines.indexOf(source),opts.seconds,opts.parseTime);
+      else ctx.fillText(text,960,y);
     }
     if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('info');
     line("title",project.title||"未命名歌曲",715,44,"#f4f1ef",1000);
@@ -57,7 +59,7 @@
     if(root.SongcutPendantBeforeGroup)root.SongcutPendantBeforeGroup('lyrics');
     for(const row of lyricMotion(opts.lines,opts.seconds,opts.parseTime)) {
       ctx.globalAlpha=row.alpha;
-      line("lyric",row.line.text||"（空白歌词）",862+row.offset,31,"#ece3e5",1400);
+      line("lyric",row.line.text||"（空白歌词）",862+row.offset,31,"#ece3e5",1400,row.line);
       if(row.line.translation) line("translation",row.line.translation,910+row.offset,20,"#b8a9ae",1400);
     }
     ctx.globalAlpha=1;

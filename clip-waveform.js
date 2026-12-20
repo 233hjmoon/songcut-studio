@@ -73,6 +73,10 @@
         } catch (error) {
           if (!controller.signal.aborted && track.slot===slot) {
             if (error.message?.includes("合成任务不存在")) {
+              if (slot.prepared) {
+                setStatus(track,"录播缓存已过期，请重新选择原录播");
+                return;
+              }
               reset(track.id);
               load(track.id, slot.file, slot.duration);
               return;
@@ -190,16 +194,21 @@
       draw(track);
     }
 
-    function load(id, file, duration) {
+    function load(id, file, duration, prepared = null) {
       const track = tracks[id];
       if (!file || !Number.isFinite(duration) || duration <= 0 || track.slot?.file === file) return;
       reset(id);
       const controller = new AbortController();
       const { signal } = controller;
-      const slot = { file, duration, controller, job: null, id: null };
+      const slot = { file, duration, controller, job: null, id: null, prepared };
       track.slot = slot;
-      const report = message => { if (track.slot === slot) setStatus(track, message); };
+      const report = message => { slot.notice=message; if (track.slot === slot) setStatus(track, message); };
       slot.uploaded = (async () => {
+        if (prepared) {
+          slot.id = prepared.id;
+          slot.job = prepared.path;
+          return slot.id;
+        }
         report("正在准备波形");
         const status = await api("/api/status", { signal });
         if (!status.waveformDetail) {
@@ -219,7 +228,7 @@
         return created.id;
       })().catch(error => {
         release(slot);
-        if (!signal.aborted) report(error.message || "无法读取波形素材");
+        if (!signal.aborted) report(slot.failed=error.message || "无法读取波形素材");
         return null;
       });
       (async () => {
@@ -245,7 +254,7 @@
             await new Promise(resolve => setTimeout(resolve, 250));
           }
         } catch (error) {
-          if (!signal.aborted) report(error.message || "无法生成波形");
+          if (!signal.aborted) report(slot.failed=error.message || "无法生成波形");
         }
       })();
     }
@@ -259,13 +268,14 @@
       try {
         const imports = Object.values(tracks).map(track => track.slot?.uploaded ?? null);
         const [source, accompaniment] = await Promise.race([Promise.all(imports), cancelled]);
-        return { source, accompaniment };
+        return { source, accompaniment, prepared: !!tracks.source.slot?.prepared };
       } finally {
         signal.removeEventListener("abort", abort);
       }
     }
     return { update, move, load, reset, sources,
-      sourcePeak:(time,span)=>audioPeak(tracks.source.data,time,span) };
+      sourcePeak:(time,span)=>audioPeak(tracks.source.data,time,span),
+      audioPeak,sourceView:()=>({notice:tracks.source.slot?.notice,failed:tracks.source.slot?.failed,path:tracks.source.slot?.job, duration:tracks.source.slot?.duration, wave:tracks.source.data}) };
   }
 
   const api = { backingTime, attach };

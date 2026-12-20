@@ -24,8 +24,11 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from renderer import FrameRenderer, parse_time, vinyl_seconds_per_turn
 from direct_video import direct_video_command, write_ass
+from concert_mix import validate_mix, validate_mutes, save_result
 from clip_media import clip_job_command, kept_ranges, parse_clip_bounds, ordered_ranges
+from clip_tools import candidates, validate_audio
 from clip_waveform import analyze_waveform, detailed_window
+import clip_import
 from layout_render import has_custom_layout
 from layout_fast_export import render_fast_job
 from studio_fonts import FONT_LIMIT, StudioFonts, assignments, font_sizes, save_face
@@ -264,6 +267,24 @@ def attach_process(job: dict, process: subprocess.Popen) -> None:
         process.terminate()
 
 
+def prepare_recording(job, ffmpeg):
+    try:
+        if job["state"] != "cancelled":
+            clip_import.prepare(job, ffmpeg, attach_process)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        with job["lock"]:
+            if job["state"] != "cancelled":
+                message = str(exc) if isinstance(exc, ValueError) else "录播处理失败，请检查内置 FFmpeg、FFprobe 和临时磁盘空间。"
+                job.update(state="error", error=message)
+    finally:
+        with job["lock"]:
+            if job["state"] != "analysing":
+                job.update(process=None, terminal_at=clock.monotonic())
+            discard = job["state"] in ("cancelled", "error")
+        if discard:
+            clean_job_files(job)
+
+
 def render_waveform_job(job: dict, ffmpeg: str) -> None:
     try:
         if job["state"] == "cancelled":
@@ -288,7 +309,7 @@ def render_waveform_job(job: dict, ffmpeg: str) -> None:
             clean_job_files(job)
 
 
-def link_waveform_media(job, kind, token):
+def link_waveform_media(job, kind, token, output_key=None):
     if not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{24}", token):
         return False
     with JOBS_LOCK:
@@ -298,14 +319,14 @@ def link_waveform_media(job, kind, token):
     with cached["lock"]:
         if cached["state"] in {"cancelled", "expired"} or cached["uploading"] or "source" not in cached:
             return False
-        target = job["path"] / ("source.media" if kind == "source" else "accompaniment.media")
+        target = job["path"] / ((output_key or kind) + ".media")
         try:
             os.link(cached["source"], target)
         except OSError:
             return False
         if cached["terminal_at"] is not None:
             cached["terminal_at"] = clock.monotonic()
-    job[kind] = target
+    job[output_key or kind] = target
     return True
 
 
@@ -404,6 +425,7 @@ def convert_recording_job(job: dict, ffmpeg: str, command_builder=recording_comm
                     job["progress"] = min(1, int(line.split("=", 1)[1]) / 1_000_000 / job["duration"])
                 except ValueError:
                     pass
+        process.stdout.close()
         result = process.wait()
         if result or not (job["path"] / "output.mp4").is_file():
             with job["lock"]:
@@ -538,14 +560,18 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == ["api", "status"]:
-            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1, "fontSizeEngine": 1, "rainEngine": 1, "liubaiEngine": 1, "lyricSearchEngine": 1, "hydrogenLyricLayout": 2, "clipEngine": 1, "precisionClipEngine": 1, "waveformEngine": 1, "waveformDetail": 1, "clipAudioDelay": 1, "orderedClipEngine": 1, "studioBuild": "songcut-font-studio-v7"})
-        if len(parts) == 4 and parts[:2] == ["api", "waveforms"] and parts[3] == "status":
+            return self._send_json(200, {"available": bool(find_ffmpeg()), "engine": "FFmpeg 直合 / 浏览器实时录制", "layoutEngine": "ffmpeg-layered-v1", "backgroundBlurEngine": 1, "backgroundUIContrastEngine": 1, "vinylVideoBackgroundEngine": 1, "pendantEngine": 1, "pendantMotionEngine": 2, "fontExportEngine": 1, "fontSizeEngine": 1, "rainEngine": 1, "liubaiEngine": 1, "lyricSearchEngine": 1, "hydrogenLyricLayout": 2, "concertEngine": 1, "recordingImport": 1, "muteRegions": 1, "clipTools": 1, "clipEngine": 1, "precisionClipEngine": 1, "waveformEngine": 1, "waveformDetail": 1, "clipAudioDelay": 1, "orderedClipEngine": 1, "studioBuild": "songcut-concert-rc6"})
+        if len(parts) == 4 and parts[:2] == ["api", "waveforms"] and parts[3] in ("status","preview.mp4"):
             try:
                 job = self._job(parts)
                 if job.get("mode") != "waveform":
                     raise ValueError("任务类型不匹配")
+                if parts[3] == "preview.mp4":
+                    return clip_import.serve_preview(self, job, clean_job_files)
                 with job["lock"]:
                     reply = {"state": job["state"], "progress": job["progress"], "error": job.get("error", "")}
+                    if job.get("container"):
+                        reply.update(conversion=job.get("conversion"), duration=job["duration"])
                     if job["state"] == "done":
                         reply["waveform"] = job["waveform"]
                 return self._send_json(200, reply)
@@ -574,7 +600,7 @@ class Handler(SimpleHTTPRequestHandler):
                         suffix = "-选段.mp4" if job.get("mode") == "clip" else "-歌词视频.mp4"
                         name = quote(job["filename"] + suffix)
                         self.send_response(200)
-                        self.send_header("Content-Type", "video/mp4")
+                        self.send_header("Content-Type", "audio/mp4" if job.get("listen") else "video/mp4")
                         self.send_header("Content-Length", str(output.stat().st_size))
                         self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{name}")
                         self.end_headers()
@@ -629,6 +655,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._create_job()
             if parts[:2] == ["api", "waveforms"]:
                 return self._waveform_request(parts)
+            if len(parts) == 4 and parts[0] == "api" and parts[1] in ("clips", "recordings") and parts[3] == "store":
+                if not origin or self.headers.get_content_type() != "application/json":
+                    return self._send_json(403, {"error": "请使用本机歌单导出。"})
+                job = self._job(parts)
+                data = self._read_json()
+                if job.get("mode") not in ("clip", "recording"):
+                    raise ValueError("本任务不能存入歌单")
+                if job.get("listen"):
+                    raise ValueError("试听文件无法用作成片")
+                path = save_result(job, data.get("batch"), data.get("filename"))
+                clean_job_files(job)
+                with JOBS_LOCK:
+                    JOBS.pop(job["id"], None)
+                return self._send_json(200, {"file": str(path), "folder": str(path.parent)})
             if parts == ["api", "clips"]:
                 return self._create_clip_job()
             if len(parts) == 4 and parts[:2] == ["api", "clips"]:
@@ -745,14 +785,17 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "waveforms"]:
             data = self._read_json()
             kind = data.get("kind")
-            duration = float(data["duration"])
-            if kind not in ("source", "accompaniment") or not math.isfinite(duration) or not 0 < duration <= 604800:
+            container = data.get("container")
+            if container is not None and (kind != "source" or container not in clip_import.CONTAINERS):
+                raise ValueError("录播容器类型无效")
+            duration = 0 if container else float(data["duration"])
+            if kind not in ("source", "accompaniment") or (not container and (not math.isfinite(duration) or not 0 < duration <= 604800)):
                 raise ValueError("波形素材类型或时长无效")
             if not find_ffmpeg():
                 raise ValueError("找不到 FFmpeg，无法生成波形")
             job_id = secrets.token_hex(12)
             job = {
-                "id": job_id, "mode": "waveform", "kind": kind, "duration": duration,
+                "id": job_id, "mode": "waveform", "kind": kind, "duration": duration, "container": container,
                 "path": Path(tempfile.mkdtemp(prefix="songcut-wave-")),
                 "state": "preparing", "progress": 0, "process": None, "thread": None,
                 "lock": threading.Lock(), "uploading": False,
@@ -766,12 +809,29 @@ class Handler(SimpleHTTPRequestHandler):
         job = self._job(parts)
         if job.get("mode") != "waveform":
             raise ValueError("任务类型不匹配")
+        if parts[3] == "prepare":
+            ffmpeg = find_ffmpeg()
+            if not ffmpeg:
+                raise ValueError("找不到 FFmpeg，无法处理录播")
+            with job["lock"]:
+                if not job.get("container") or job["state"] != "preparing" or job["uploading"] or "source" not in job:
+                    raise ValueError("请先完整载入录播")
+                job["state"] = "converting"
+                job["thread"] = threading.Thread(target=prepare_recording, args=(job, ffmpeg), daemon=True)
+                job["thread"].start()
+            return self._send_json(200, {"state":"converting"})
         if parts[3] == "keep-alive":
             with job["lock"]:
                 if job["state"] != "done":
                     raise ValueError("波形缓存不可用")
                 job["terminal_at"] = clock.monotonic()
             return self._send_json(200, {"state": "done"})
+        if parts[3] == "segments":
+            req = self._read_json()
+            with job["lock"]:
+                info = candidates(job, req)
+                job["terminal_at"] = clock.monotonic()
+            return self._send_json(200, info)
         if parts[3] == "detail":
             req = self._read_json()
             with job["lock"]:
@@ -788,8 +848,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not ffmpeg:
                 raise ValueError("找不到 FFmpeg，无法生成波形")
             with job["lock"]:
-                if job["state"] != "preparing" or job["uploading"] or "source" not in job:
+                expected = "ready" if job.get("container") else "preparing"
+                if job["state"] != expected or job["uploading"] or "source" not in job:
                     raise ValueError("请先上传完整素材")
+                job["progress"] = 0
                 job["state"] = "analysing"
                 job["thread"] = threading.Thread(target=render_waveform_job, args=(job, ffmpeg), daemon=True)
                 job["thread"].start()
@@ -811,6 +873,8 @@ class Handler(SimpleHTTPRequestHandler):
         if ordered and (request.get("accompaniment") or request.get("cuts")):
             raise ValueError("音画编辑使用录播原声")
         duration = round(sum(last - first for first, last in ranges), 6)
+        audio = validate_audio(request, duration)
+        mutes = validate_mutes(request.get("mutes"), duration)
         replace_audio = request.get("accompaniment") is True
         offset = float(request.get("accompanimentStart", 0)) if replace_audio else 0
         if not math.isfinite(offset) or offset <= -duration:
@@ -826,9 +890,27 @@ class Handler(SimpleHTTPRequestHandler):
             "lock": threading.Lock(), "thread": None, "uploading": False,
             "created_at": clock.monotonic(), "terminal_at": None,
         }
+        job.update(audio)
+        if mutes:
+            job["mutes"] = mutes
+        if "mix" in request:
+            try:
+                if ordered or replace_audio:
+                    raise ValueError("混音不能叠加旧版替换伴奏或音画重排")
+                job["mix"] = validate_mix(request["mix"], duration, source_duration)
+                tokens = request.get("tracks", {})
+                for index in {item[0] for item in job["mix"] if item[0]}:
+                    if not isinstance(tokens,dict) or not link_waveform_media(job,"accompaniment",tokens.get(str(index)),f"mix{index}"):
+                        raise ValueError("音轨缓存已失效，请重新载入相应音频")
+            except Exception:
+                clean_job_files(job)
+                raise
         cache = request.get("waveformSources")
         cache = cache if isinstance(cache, dict) else {}
         source_ready = link_waveform_media(job, "source", cache.get("source"))
+        if not source_ready and cache.get("prepared"):
+            clean_job_files(job)
+            raise ValueError("预览缓存已失效，请重新选择原录播后再剪辑。")
         accompaniment_ready = replace_audio and link_waveform_media(job, "accompaniment", cache.get("accompaniment"))
         with JOBS_LOCK:
             JOBS[job_id] = job
@@ -866,7 +948,7 @@ class Handler(SimpleHTTPRequestHandler):
         (path / "recording.webm").touch()
         job = {
             "id": job_id, "path": path, "duration": duration, "filename": filename,
-            "state": "recording", "progress": 0, "process": None,
+            "state": "recording", "mode": "recording", "progress": 0, "process": None,
             "recorded_chunks": 0, "recorded_bytes": 0, "rain_fps": rain_fps,
             "rain_record": value.get("rainRecord") is True,
             "lock": threading.Lock(), "thread": None, "uploading": False,
@@ -1213,6 +1295,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 class SingleInstanceServer(ThreadingHTTPServer):
+    request_queue_size = 64
     allow_reuse_address = False
 
 
@@ -1227,11 +1310,11 @@ def reap_stale_jobs() -> None:
                 state = job["state"]
                 terminal_at = job.get("terminal_at")
                 stale = (
-                    state in {"done", "error", "cancelled"}
+                    state in {"done", "error", "cancelled", "ready"}
                     and terminal_at is not None and now - terminal_at > 900
                 ) or (state in {"preparing", "recording"} and now - job["created_at"] > 1800)
                 thread = job.get("thread")
-                if not stale or job.get("uploading") or job.get("downloading") or (thread and thread.is_alive()):
+                if not stale or job.get("uploading") or job.get("downloading") or job.get("readers") or (thread and thread.is_alive()):
                     continue
                 job["state"] = "expired"
             with JOBS_LOCK:
@@ -1258,7 +1341,7 @@ if __name__ == "__main__":
             setattr(sys, stream_name, open(os.devnull, "w", encoding="utf-8"))
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8771)
+    parser.add_argument("--port", type=int, default=8772)
     args = parser.parse_args()
     server = SingleInstanceServer(("127.0.0.1", args.port), Handler)
     threading.Thread(target=reap_stale_jobs, daemon=True).start()

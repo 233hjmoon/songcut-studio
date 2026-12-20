@@ -14,7 +14,7 @@
       <button data-action="delete" title="Delete">删除</button><button data-action="undo" title="Ctrl+Z">撤销</button>
       <button data-action="play" title="空格">试听</button><button data-action="apply">应用到伴奏轨</button></div>`;
     const canvas = dlg.querySelector("canvas"), clock = dlg.querySelector(".wave-clock");
-    let preview, generation = 0, previewing = false, applying = false;
+    let muteGate, preview, generation = 0, previewing = false, applying = false;
     if (recording) {
       dlg.setAttribute("aria-label","录播原声与画面编辑");
       dlg.querySelector("h2").textContent="录播原声与画面编辑";
@@ -23,6 +23,7 @@
       preview=document.createElement("video");
       preview.style.cssText="display:block;height:18vh;max-width:100%;margin:0 auto 10px";
       preview.src=recording.url;
+      if(recording.mutes?.length)muteGate=window.SongcutMutes.gate(preview,()=>recording.mutes);
       canvas.before(preview);
     }
     dlg.querySelector(".wave-file").textContent = file.name;
@@ -31,7 +32,7 @@
     let nodes = [], timer, peaks, width, dirty = false;
     const count = () => parts.reduce((n,p) => n+p.end-p.start,0);
     function stop() { generation++; previewing=false; preview?.pause(); clearTimeout(timer); for (const n of nodes) { n.onended=null; n.stop(); n.disconnect(); } nodes=[]; }
-    function close() { stop(); dlg.close(); dlg.remove(); if (ctx) ctx.close().catch(()=>{}); }
+    function close() { stop(); muteGate?.dispose(); dlg.close(); dlg.remove(); if (ctx) ctx.close().catch(()=>{}); }
     dlg.oncancel = e => { e.preventDefault(); if (!applying) close(); };
     function draw() {
       const total = count(), selected = from !== to;

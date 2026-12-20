@@ -9,5 +9,5 @@ os.chdir(root)
 os.environ['SONGCUT_FFMPEG'] = str(root / 'runtime' / 'ffmpeg' / 'ffmpeg.exe')
 sys.path.insert(0, str(root))
 if '--port' not in sys.argv:
-    sys.argv.extend(['--port', '8771'])
+    sys.argv.extend(['--port', '8772'])
 runpy.run_path(str(root / 'server.py'), run_name='__main__')

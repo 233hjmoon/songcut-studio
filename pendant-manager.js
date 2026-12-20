@@ -27,8 +27,8 @@
       entry.audioSource=audioContext.createMediaElementSource(entry.media);entry.gain=audioContext.createGain();
       entry.gain.gain.value=0;entry.audioSource.connect(entry.gain);entry.gain.connect(audioContext.destination);
     }
-    async function prepareAudio() {
-      if(!list().some(p=>p.data.startsWith('data:video/') && p.muted===false))return;
+    async function prepareAudio(items=list()) {
+      if(!items.some(p=>p.data.startsWith('data:video/') && p.muted===false))return;
       const AudioContextClass=root.AudioContext || root.webkitAudioContext;
       if(!AudioContextClass)throw new Error('当前浏览器不支持挂件声音混合');
       audioContext ||= new AudioContextClass();
@@ -68,14 +68,18 @@
         entry.loading=false; changed(); return entry;
       } catch(error) {entry.loading=false;entry.error=error.message || '读取失败';report(`${p.name}：${entry.error}`);return entry;}
     }
-    function sync() {
+    function sync(frame) {
       const project=getProject(), now=getTime(), playing=getMedia() && !getMedia().paused;
+      const activeTheme=frame?.theme||project.theme;
+      const foreground=project.pendants?.[activeTheme]||[];
+      const outgoing=project.pendants?.[frame?.from]||[];
       for (const [id,entry] of cache) {
-        const p=list().find(p=>p.id===id), v=entry.media;
+        const current=foreground.find(p=>p.id===id);
+        const p=current||outgoing.find(p=>p.id===id), v=entry.media;
         if (!(v instanceof HTMLVideoElement)) continue;
         const active=!!p && model.active(p,now);
-        v.muted=!active || p.muted;
-        if(entry.gain)entry.gain.gain.value=active && !p.muted ? 1 : 0;
+        v.muted=!active || !current || p.muted;
+        if(entry.gain)entry.gain.gain.value=active && current && !p.muted ? 1 : 0;
         if (!active || !playing) {if(!v.paused)v.pause();}
         else if(v.paused && v.readyState>=2) v.play().catch(()=>{});
         if(p && Number.isFinite(v.duration) && v.duration>0 && !v.seeking) {
@@ -87,12 +91,12 @@
       }
       updateOutline();
     }
-    function paint(p) {
+    function paint(p,context,now,frames) {
       const entry=cache.get(p.id); if(!entry){loadAsset(p);return;}
       if(entry.loading||entry.error||!entry.media)return;
-      let media=entry.media;
+      let media=frames?.get(p.id)||entry.media;
       if(entry.frames?.length) {
-        let t=model.mediaTime(getTime(),entry.duration), index=0;
+        let t=model.mediaTime(now,entry.duration), index=0;
         while(index<entry.delays.length-1 && t>=entry.delays[index]) {t-=entry.delays[index++];}
         media=entry.frames[index];
       }
@@ -107,11 +111,20 @@
         } else if(entry.frame) media=entry.frame;
         else return;
       }
-      const context=canvas.getContext('2d');context.save();context.setTransform(1,0,0,1,0,0);context.globalAlpha=1;context.filter='none';context.shadowBlur=0;context.shadowOffsetX=0;context.shadowOffsetY=0;context.translate(p.x,p.y);context.rotate(p.angle*Math.PI/180);
-      const pose=model.motionPose(p,getTime());context.translate(0,pose.offsetY);context.scale(pose.scaleX,pose.scaleY);
+      context.save();context.setTransform(1,0,0,1,0,0);context.globalAlpha=1;context.filter='none';context.shadowBlur=0;context.shadowOffsetX=0;context.shadowOffsetY=0;context.translate(p.x,p.y);context.rotate(p.angle*Math.PI/180);
+      const pose=model.motionPose(p,now);context.translate(0,pose.offsetY);context.scale(pose.scaleX,pose.scaleY);
       context.drawImage(media,-p.width/2,-p.height/2,p.width,p.height);context.restore();
     }
-    function drawLayer(layer) {if(suspend)return;for(const p of list())if(p.layer===layer && model.active(p,getTime()))paint(p);}
+    function drawLayer(layer,context=canvas.getContext('2d'),theme=getProject().theme,now=getTime(),frames) {
+      if(suspend)return;
+      for(const p of getProject().pendants?.[theme]||[])
+        if(p.layer===layer && model.active(p,now))paint(p,context,now,frames);
+    }
+    async function preload(items){
+      await Promise.all(items.map(loadAsset));
+      if(items.some(p=>{const e=cache.get(p.id);return !e||e.loading||e.error}))
+        throw Error("有挂件尚未就绪，请检查素材后再试。");
+    }
     function refresh() {
       const items=list();if(!items.some(p=>p.id===selected))selected=items[0]?.id||'';
       const supported=!!groups[getProject().theme];
@@ -186,7 +199,7 @@
     overlay.addEventListener('wheel',event=>{const p=item();if(!editing||!p||isLocked())return;const ratio=event.deltaY<0?1.05:1/1.05;p.width=Math.max(1,Math.min(3840,p.width*ratio));p.height=Math.max(1,Math.min(2160,p.height*ratio));changed();event.preventDefault();},{passive:false});
     function assetsReady(){return list().filter(p=>p.visible!==false).every(p=>{const e=cache.get(p.id);return !!e&&!e.loading&&!e.error;});}
     $('play-toggle').addEventListener('click',()=>prepareAudio().catch(error=>onStatus(error.message,true)));
-    return {refresh,sync,drawLayer,clearCache,assetsReady,prepareAudio,mixRecording,setSuspend(value){suspend=!!value;}};
+    return {refresh,sync,drawLayer,clearCache,assetsReady,preload,prepareAudio,mixRecording,setSuspend(value){suspend=!!value;}};
   }
   root.SongcutPendantManager={create};
 })(window);

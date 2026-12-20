@@ -44,6 +44,19 @@ window.RainBackground=(()=>{
       reader.readAsDataURL(file);
     });
   }
+  async function videoReader(url,signal){
+    const video=await openVideo(url,signal);
+    return {
+      async frame(time){
+        const at=timing.backgroundTime(time,video.duration);
+        if(Math.abs(video.currentTime-at)>.00001)
+          await onMedia(video,'seeked',signal,()=>{video.currentTime=at});
+        if(video.readyState<2)throw Error('视频帧未能完整解码。');
+        return video;
+      },
+      close(){dispose(video)}
+    };
+  }
   function create({style,active,draw,save,locked,report,getTime,playing}){
     let asset=null,controller=null,lastSeek=-Infinity,cached=null,cachedAt=-1,priming=false;
     const input=id('rain-bg-input'),label=id('rain-bg-status'),clear=id('rain-bg-clear');
@@ -180,17 +193,7 @@ window.RainBackground=(()=>{
       if(issue())throw Error(issue());
       const picture=asset?.img;
       if(!asset?.video)return {frame:()=>picture,close(){}};
-      const video=await openVideo(asset.url,signal);
-      return {
-        async frame(time){
-          const at=timing.backgroundTime(time,video.duration);
-          if(Math.abs(video.currentTime-at)>.00001)
-            await onMedia(video,'seeked',signal,()=>{video.currentTime=at});
-          if(video.readyState<2)throw Error('背景视频帧未能完整解码。');
-          return video;
-        },
-        close(){dispose(video)}
-      };
+      return videoReader(asset.url,signal);
     }
     id('rain-bg-choose').onclick=()=>input.click();
     input.onchange=()=>{
@@ -209,5 +212,5 @@ window.RainBackground=(()=>{
     };
     return {refresh,restore,reset,issue,sync,preview,reader,rewind};
   }
-  return {create};
+  return {create,videoReader};
 })();

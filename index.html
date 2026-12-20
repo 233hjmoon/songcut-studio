@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="arcade.css?v=1">
   <link rel="stylesheet" href="rain.css?v=scene1">
   <link rel="stylesheet" href="lyric-search.css?v=1">
+  <link rel="stylesheet" href="sequence.css?v=1">
+  <link rel="stylesheet" href="timing.css?v=1">
+  <link rel="stylesheet" href="concert.css?v=mute1">
+  <link rel="stylesheet" href="clip-tools.css?v=25">
 </head>
 <body>
   <header class="topbar workbench-header">
@@ -20,9 +24,11 @@
         <strong>歌切制作台</strong>
       </div>
       <nav class="workspace-switch" aria-label="制作台界面">
-        <button id="workspace-studio-tab" class="button" type="button" aria-controls="workspace-studio" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V5l11-2v12M9 8l11-2M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>歌切制作</button>
         <button id="workspace-clip-tab" class="button" type="button" aria-controls="workspace-clip" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l12 12M8 16L20 4M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>录播剪辑</button>
+        <button id="workspace-timing-tab" class="button" type="button" aria-controls="workspace-timing" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>歌词对轴</button>
+        <button id="workspace-studio-tab" class="button" type="button" aria-controls="workspace-studio" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V5l11-2v12M9 8l11-2M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>歌切制作</button>
       </nav>
+      <button type="button" class="button" id="cc-return" title="保存当前制作设置并返回歌单" hidden>存回歌单</button>
     <div id="workspace-studio-actions" class="top-actions workbench-controls">
       <label class="button ghost" for="project-import"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6V4h7l2 3h9v4M3 6v13h16l3-9H6l-3 9"/></svg>打开项目</label>
       <input id="project-import" type="file" accept=".json,application/json" hidden>
@@ -36,7 +42,7 @@
   </header>
 
   <div id="shutdown-screen" class="shutdown-screen hidden" role="status" aria-live="polite">
-    <div class="shutdown-card"><span class="eyebrow">STUDIO CLOSED</span><h1>制作台已关闭</h1><p>本机服务和正在进行的合成已停止。要继续使用，请重新双击“启动字体扩展版.bat”，然后刷新页面。</p></div>
+    <div class="shutdown-card"><span class="eyebrow">STUDIO CLOSED</span><h1>制作台已关闭</h1><p>本机服务和正在进行的合成已停止。要继续使用，请重新双击“启动网页版.bat”，然后刷新页面。</p></div>
   </div>
 
   <main id="workspace-studio" class="workspace workbench-view" aria-label="歌切制作">
@@ -44,6 +50,7 @@
       <div class="section-heading">
         <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option><option value="arcade">电玩街机</option></select></label></div>
         <div class="layout-toolbar studio-preview-tools">
+          <button id="seq-toggle" class="button ghost" type="button" aria-expanded="false" aria-controls="seq-panel"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18M3 8h5v12H3zM11 8h10v12H11z"/></svg><span>主题编排</span></button>
           <button id="export-png" class="button ghost" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5M16 8h.1"/></svg>导出 PNG</button>
           <button id="layout-edit" class="button ghost" type="button" aria-pressed="false">编辑排版</button>
         </div>
@@ -59,6 +66,31 @@
         <span id="time-readout" class="time-readout">00:00 / 03:48</span>
         <input id="seek" type="range" min="0" max="228" step="0.05" value="0" aria-label="播放进度">
       </div>
+      <section id="seq-panel" aria-label="主题编排" hidden>
+        <div class="seq-row seq-tools">
+          <label class="seq-power"><input type="checkbox" id="seq-enabled">启用编排</label>
+          <div class="seq-actions">
+            <button type="button" id="seq-undo" title="撤销上次编排">撤销</button>
+            <button type="button" id="seq-redo" title="重做上次编排">重做</button>
+          </div>
+          <button type="button" id="seq-trim" hidden>清除越界点</button>
+          <button type="button" id="seq-suggest">试排四段</button>
+          <button type="button" id="seq-add">＋ 在此切换</button>
+        </div>
+        <div id="seq-body">
+          <div id="seq-track"><div id="seq-rail"></div><i id="seq-head" aria-hidden="true"></i></div>
+          <div class="seq-row seq-settings">
+            <div class="seq-nav"><button id="seq-before" type="button" aria-label="上一段">‹</button><output id="seq-number"></output><button id="seq-after" type="button" aria-label="下一段">›</button></div>
+            <label>起点<input id="seq-start" type="text" aria-label="本段起点" spellcheck="false"></label>
+            <select id="seq-theme" aria-label="本段主题"></select>
+            <select id="seq-effect" aria-label="入场转场"></select>
+            <label><input id="seq-length" aria-label="转场秒数" type="number" min="0.1" max="3" step="0.1">秒</label>
+            <button id="seq-try" type="button" title="试听本段切换前后">试听切换</button>
+            <button id="seq-remove" type="button" title="删除切换点，向前合并">合并到前段</button>
+          </div>
+        </div>
+        <p id="seq-hint" role="status"></p>
+      </section>
       <div class="studio-feedback">
         <span id="save-state" class="save-state">本地草稿</span>
         <div id="export-status" class="export-status" role="status" aria-live="polite">素材仅在本机处理</div>
@@ -351,15 +383,194 @@
     </aside>
   </main>
 
+  <main id="workspace-timing" class="workbench-view" hidden aria-label="歌词对轴">
+    <header class="lt-toolbar">
+      <div class="lt-source">
+        <button id="lt-load" title="选择本地音频或视频"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5h6l2 3h10v10zM12 10v6m-3-3h6"/></svg>载入音视频</button>
+        <input id="lt-media" type="file" hidden accept="audio/*,video/*">
+        <b id="lt-filename">尚未载入音轨</b>
+      </div>
+      <span id="lt-saved"></span>
+      <button id="lt-restore" hidden>恢复草稿</button>
+      <button id="lt-lrc">导出 LRC</button>
+      <button id="lt-apply" class="lt-primary">应用到制作台 <span aria-hidden="true">→</span></button>
+    </header>
+    <div class="lt-layout">
+      <section class="lt-sheet">
+        <div class="lt-title"><h2>歌词 <small id="lt-count"></small></h2><button id="lt-import">＋ 导入歌词</button></div>
+        <div class="lt-progress"><i></i></div>
+        <div class="lt-label"><span>序号</span><span>起始时间</span><span>原文 / 翻译</span></div>
+        <div id="lt-list" aria-label="待对轴歌词"></div>
+        <div class="lt-sheet-bottom">
+          <button id="lt-reset" title="保留文字，清除选中句以及之后的时间点">从本句重打</button>
+          <button id="lt-sync" title="撤掉对轴页的修改，重新读取制作台中的歌词">重新读取项目</button>
+        </div>
+      </section>
+      <section class="lt-desk">
+        <div class="lt-head">
+          <div class="lt-mode"><button id="lt-lines" aria-pressed="true">逐句</button><button id="lt-words" aria-pressed="false">逐字</button></div>
+          <span id="lt-target"></span>
+          <button id="lt-reset-words" hidden title="保留本句起点及其他句，只清空本句逐字标记">清除本句字轴</button>
+          <button id="lt-undo" title="撤销 (Backspace)">↶ 撤销</button>
+          <button id="lt-redo" title="重做 (Ctrl + Y)">↷ 重做</button>
+        </div>
+        <div class="lt-focus">
+          <div id="lt-phrase"></div><div id="lt-sub"></div><div id="lt-next"></div>
+        </div>
+        <div class="lt-dark">
+          <div class="lt-nav">
+            <strong id="lt-clock">00:00.000</strong><span id="lt-total"></span>
+            <span id="lt-wave-status"></span>
+            <button id="lt-minus" aria-label="缩小波形">−</button><button id="lt-all">全曲</button><button id="lt-plus" aria-label="放大波形">＋</button>
+          </div>
+          <div id="lt-plots">
+            <canvas id="lt-map" aria-label="全曲波形，点击或拖动定位"></canvas>
+            <canvas id="lt-wave" aria-label="音轨波形和歌词区块，单击定位，滚轮缩放，拖动歌词调整时间"></canvas>
+            <i id="lt-needle" hidden></i>
+          </div>
+          <div class="lt-transport">
+            <button id="lt-home" title="回到歌曲开头" aria-label="回到歌曲开头">❙◀</button>
+            <button id="lt-play" title="播放 / 暂停 (Space)" aria-label="播放或暂停">▶</button>
+            <button id="lt-loop" aria-pressed="false" title="重复试听选区或本句">↻ 循环</button>
+            <select id="lt-speed" aria-label="播放速度"><option value=".5">0.5 ×</option><option value=".75">0.75 ×</option><option value="1" selected>1.0 ×</option></select>
+            <span id="lt-range"></span><button id="lt-clear" hidden>取消选区</button>
+          </div>
+        </div>
+        <div class="lt-edit">
+          <label for="lt-time">落点</label><input id="lt-time" autocomplete="off" placeholder="分:秒.毫秒" aria-label="选中歌词时间">
+          <button id="lt-back">−10 ms</button><button id="lt-more">＋10 ms</button>
+          <button id="lt-mark" class="lt-primary">打轴 <kbd>Enter</kbd></button>
+        </div>
+        <div id="lt-notice" role="status"></div>
+      </section>
+    </div>
+    <footer><span><kbd>Space</kbd> 播放</span><span><kbd>Enter</kbd> 落点并前进</span><span><kbd>Backspace</kbd> 撤销</span><span><kbd>↑ ↓</kbd> 选句</span><span>拖选波形试听 · 拖动字幕调时 · 滚轮缩放</span></footer>
+    <dialog id="lt-dialog">
+      <div class="lt-title"><h2>导入歌词</h2><button id="lt-close" aria-label="关闭">✕</button></div>
+      <p>每行一句，可用「原文 | 翻译」。支持纯文本、普通 LRC 和逐字 LRC。</p>
+      <textarea id="lt-text" rows="10" placeholder="在这里粘贴歌词，也可以选择本地文件"></textarea>
+      <p>导入后替换对轴页的列表，应用前不会改动制作台歌词。</p>
+      <div class="lt-title"><button id="lt-file">选择 TXT / LRC</button><input id="lt-input" type="file" accept=".txt,.lrc" hidden><span id="lt-error"></span><button id="lt-confirm" class="lt-primary">导入</button></div>
+    </dialog>
+  </main>
+
   <main id="workspace-clip" class="clip-workspace workbench-view" aria-labelledby="clip-heading" hidden>
+    <div id="cc-bar">
+      <div class="cc-tabs"><button id="cc-cut" aria-pressed="true">录播选段</button><button id="cc-mix" aria-pressed="false">歌单与混音 <b id="cc-count">0</b></button></div>
+      <div id="cc-create">
+        <button id="cc-in" title="从播放头开始选段">起点 <kbd>I</kbd></button>
+        <button id="cc-out" title="到播放头结束选段">终点 <kbd>O</kbd></button>
+        <button id="cc-mark" title="给全场录播加标记">标记 <kbd>M</kbd></button>
+        <input id="cc-name" maxlength="100" placeholder="歌曲名（可选）" aria-label="新歌曲名称">
+        <button id="cc-add" class="cc-primary">＋ 加入歌单</button>
+        <button id="cc-import" aria-haspopup="dialog">批量分段</button>
+        <button id="cc-smart" aria-haspopup="dialog" title="从原声波形查找歌曲，试听后再加入歌单">智能分段</button>
+      </div>
+      <button id="cc-sound" aria-haspopup="dialog">声音优化<b></b></button>
+      <span id="cc-autosave"></span>
+      <button id="cc-open">打开剪辑工程</button><input id="cc-json" type="file" hidden accept="application/json,.json">
+      <button id="cc-save">保存工程</button>
+    </div>
+    <div id="cc-message" role="status" hidden></div>
+    <dialog class="ct-dialog" id="ct-scan" aria-labelledby="ct-scan-title">
+      <header><h2 id="ct-scan-title">智能分段</h2><span id="ct-source"></span></header>
+      <div class="ct-options">
+        <label>最短时长 <select id="ct-length"><option value="5">5 秒</option><option value="15">15 秒</option><option value="45" selected>45 秒</option><option value="90">90 秒</option></select></label>
+        <label>分隔间隙 <select id="ct-gap"><option value="2">2 秒</option><option value="5" selected>5 秒</option><option value="10">10 秒</option><option value="20">20 秒</option></select></label>
+        <button id="ct-rescan">重新分析</button>
+      </div>
+      <div id="ct-map" aria-hidden="true"></div>
+      <p id="ct-info" role="status"></p>
+      <div id="ct-scroll"><div id="ct-head"><input id="ct-all" type="checkbox" aria-label="全选候选段"><span>歌名</span><span>起点</span><span>终点</span><span>时长</span><span>试听原声</span></div><div id="ct-rows"></div></div>
+      <footer><span id="ct-count" role="status"></span><button id="ct-close">取消</button><button id="ct-accept" class="ct-primary" disabled>加入歌单</button></footer>
+    </dialog>
+    <dialog class="ct-dialog" id="ct-panel" aria-labelledby="ct-sound-title">
+      <header><h2 id="ct-sound-title">声音优化</h2><span id="ct-scope"></span></header>
+      <div class="ct-options"><button id="ct-recommend">一键推荐</button><button id="ct-reset">全部关闭</button></div>
+      <div id="ct-switches">
+        <label><input type="checkbox" id="ct-normalize"><b>统一响度</b><span>每首歌以 −16 LUFS 为目标</span></label>
+        <label><input type="checkbox" id="ct-denoise"><b>轻度降噪</b><span>减弱底噪，适合有持续沙沙声的录播</span></label>
+        <label><input type="checkbox" id="ct-voice"><b>人声增强</b><span>减少低频轰鸣，轻提人声清晰度</span></label>
+        <label><input type="checkbox" id="ct-limit"><b>峰值保护</b><span>限制过强信号，预留约 1 dB 余量</span></label>
+        <label><input type="checkbox" id="ct-smooth"><b>接缝淡化</b><span>剪切点两侧自动淡出、淡入，最长各 18 ms</span></label>
+      </div>
+      <div class="ct-options"><button id="ct-dry">A　原声对比</button><button id="ct-wet">B　试听效果</button><span id="ct-note" role="status"></span></div>
+      <audio id="ct-audio" controls preload="metadata" hidden></audio>
+      <footer><label id="ct-batch"><input type="checkbox" id="ct-multiple">同步到勾选的歌曲</label><button id="ct-discard">取消</button><button class="ct-primary" id="ct-apply">应用</button></footer>
+    </dialog>
+    <dialog class="ct-dialog" id="ct-gain" aria-labelledby="ct-gain-title">
+      <header><h2 id="ct-gain-title">区间音量</h2><span id="ct-span"></span></header>
+      <div class="ct-options"><input id="ct-fader" type="range" min="-36" max="12" step=".5" aria-label="调整分贝"><input id="ct-db" type="number" min="-36" max="12" step=".5" aria-label="分贝值"> dB</div>
+      <p>只改变选中轨道。重叠部分以本次调整为准。</p>
+      <footer><button id="ct-flat">恢复 0 dB</button><button id="ct-back">取消</button><button id="ct-set" class="ct-primary">应用</button></footer>
+    </dialog>
+    <dialog id="cc-chapters" aria-labelledby="cc-heading">
+      <header class="cc-row"><h2 id="cc-heading">按时间戳批量分段</h2><button id="cc-frommarks">读取录播标记</button></header>
+      <p>每行一首，时间按原录播计算。省略终点时自动接到下一首起点，最后一首到录播结束。新选段保留原声，可在歌单逐首混音。</p>
+      <textarea id="cc-lines" aria-label="时间戳和歌名" spellcheck="false" placeholder="03:20 - 07:12 晚风来信&#10;09:36 雨的第三拍&#10;13:20 - 17:48 安可"></textarea>
+      <div id="cc-plan" aria-live="polite"></div>
+      <footer class="cc-row"><span id="cc-summary"></span><button id="cc-cancel">取消</button><button id="cc-append">加入歌单</button></footer>
+    </dialog>
+    <div id="cc-library" hidden>
+      <div class="cc-row"><strong>歌回清单</strong><span id="cc-stats"></span><button id="cc-all">全选</button></div>
+      <div id="cc-songs"></div>
+      <div class="cc-row cc-bottom">
+        <button id="cc-up" aria-label="上移歌曲">↑</button><button id="cc-down" aria-label="下移歌曲">↓</button>
+        <button id="cc-locate">定位原片</button><button id="cc-remove">移除</button>
+      </div>
+    </div>
+    <section id="cc-desk" hidden>
+      <header class="cc-row">
+        <input id="cc-title" aria-label="歌曲名称" maxlength="100" placeholder="从录播选段加入歌曲">
+        <span id="cc-source"></span><button id="cc-undo" title="Ctrl + Z">↶ 撤销</button><button id="cc-redo" title="Ctrl + Y">↷ 重做</button>
+        <button id="cc-timing">送入对轴</button><button id="cc-studio">送入制作台 →</button>
+      </header>
+      <div class="cc-row cc-tools">
+        <button id="cc-play" class="cc-dark" title="空格播放和暂停">▶ 试听</button><button id="cc-loop" aria-pressed="false">循环</button>
+        <b id="cc-clock">00:00.000</b><span id="cc-end"></span>
+        <button id="cc-marker" title="M 添加标记">＋ 标记</button>
+        <button id="cc-blade" aria-pressed="false" title="按 B 切换剃刀，点击波形切割">剃刀 B</button>
+        <button id="cc-split" title="在播放头处切开当前声音片段">切开 S</button>
+        <button id="cc-envelope" aria-pressed="false">音量线</button>
+        <button id="cc-mute" aria-pressed="false" title="拖出静音区，拖两端调整，右键恢复">拖动静音</button>
+        <button id="cc-gain" aria-pressed="false" title="拖出音量区，点击改分贝，右键恢复">区间音量</button>
+        <button id="cc-snap" aria-pressed="true">吸附</button>
+        <button id="cc-zoomout" aria-label="缩小">−</button><button id="cc-fit">全曲</button><button id="cc-zoomin" aria-label="放大">＋</button>
+      </div>
+      <div id="cc-grid">
+        <div id="cc-labels"><div>声音轨道</div></div>
+        <div id="cc-plot"><canvas id="cc-wave"></canvas><i id="cc-head"></i><span id="cc-empty">在录播波形上拖选范围，点击「加入歌单」</span></div>
+      </div>
+      <div class="cc-row cc-edit">
+        <b id="cc-which">片段</b><label><span id="cc-position-label">位置</span><input id="cc-at" type="number" step=".01" min="0"> 秒</label>
+        <label>淡入 <input id="cc-fi" type="number" step=".05" min="0"> 秒</label>
+        <label>淡出 <input id="cc-fo" type="number" step=".05" min="0"> 秒</label>
+        <button id="cc-copy">复制</button><button id="cc-paste">粘贴</button><button id="cc-delete">删除片段</button>
+        <button id="cc-clearpoints">清空包络</button>
+      </div>
+      <div id="cc-guide">拖动色块移位，拖两侧裁短，拖顶部小三角淡入淡出。滚轮缩放，Shift 滚轮平移。</div>
+      <div id="cc-marks"></div>
+      <div id="cc-batch" class="cc-row">
+        <strong>批量导出</strong>
+        <select id="cc-output" aria-label="输出类型"><option value="raw">混音选段 MP4</option><option value="video">主题成片 30 帧</option><option value="60">主题成片 60 帧</option></select>
+        <span id="cc-path">保存到「下载 / 歌切制作台」</span>
+        <button id="cc-retry" hidden>重试失败项</button>
+        <button id="cc-export" class="cc-primary">导出已勾选歌曲</button>
+        <button id="cc-stop" hidden>停止队列</button>
+      </div>
+      <progress id="cc-progress" max="1" value="0" hidden></progress>
+      <input type="file" id="cc-asset" accept="audio/*,.flac,.m4a,.wav,.mp3" hidden>
+    </section>
+
     <div class="clip-sheet clip-grid">
       <div class="clip-side">
       <section class="clip-monitor" aria-labelledby="clip-heading">
-        <h1 id="clip-heading">录播预览</h1>
+        <h1 id="clip-heading">录播预览<small class="ct-version" aria-hidden="true">2.5</small></h1>
         <div class="clip-viewer">
           <label id="clip-empty" for="clip-file" class="clip-empty">
             <span aria-hidden="true" class="clip-empty-mark"></span>
             <span>点击或拖入录播视频</span>
+            <small>MP4 · FLV · MKV · TS · MOV · WebM</small>
           </label>
           <video id="clip-video" controls playsinline preload="metadata" aria-label="原始录播预览" hidden></video>
         </div>
@@ -371,10 +582,12 @@
           <div class="clip-source-buttons">
             <label class="clip-button clip-file-picker">
               选择录播 <span aria-hidden="true">↗</span>
-              <input id="clip-file" type="file" accept="video/*,.mp4,.mkv,.mov,.webm" aria-label="选择录播">
+              <input id="clip-file" type="file" accept="video/*,.mp4,.flv,.mkv,.ts,.mts,.m2ts,.mov,.webm" aria-label="选择录播">
             </label>
             <button id="clip-close" class="clip-button clip-clear" type="button">清空录播</button>
           </div>
+          <div id="clip-import-info" role="status" hidden></div>
+          <progress id="clip-import-progress" max="1" aria-label="录播导入进度" hidden></progress>
         </div>
       </section>
         <section class="clip-editor" aria-labelledby="clip-editor-heading">
@@ -398,6 +611,7 @@
           <div class="clip-actions">
             <button id="clip-play" aria-keyshortcuts="Space" title="空格试听或暂停选段" class="clip-button" type="button" disabled>试听选段</button>
             <button id="clip-loop" class="clip-button" type="button" aria-pressed="false">循环试听</button>
+            <button id="clip-send-timing" class="clip-button" type="button" disabled>送入对轴</button>
             <button id="clip-send" class="clip-button clip-primary" type="button" disabled>送入制作台</button>
           </div>
           <details id="clip-precision" class="clip-precision">
@@ -443,12 +657,16 @@
             <div id="clip-rail" title="拖动视窗平移，拖动两端缩放；右键框选放大">
               <canvas id="clip-overview" aria-hidden="true"></canvas><i id="clip-overview-window" aria-hidden="true"></i>
               <i id="clip-zoom-box" hidden aria-hidden="true"></i><div id="clip-cuts-overlay" aria-hidden="true"></div>
+              <div id="cc-overview" aria-hidden="true"></div>
               <input id="clip-seek" type="range" min="0" max="0" step="0.001" value="0" aria-label="移动录播播放头" disabled>
             </div>
           </div>
+          <div id="cc-strip" hidden></div>
           <div class="clip-drag-toolbar" role="group" aria-label="拖动选取方式">
             <button id="clip-drag-range" class="clip-button" type="button" aria-pressed="true">拖动选段</button>
             <button id="clip-drag-cut" class="clip-button" type="button" aria-pressed="false">拖动标记删除</button>
+            <button id="clip-drag-mute" class="clip-button" type="button" aria-pressed="false" title="拖出静音区，拖两端调整，右键恢复">拖动静音</button>
+            <button id="clip-drag-gain" class="clip-button" type="button" aria-pressed="false" title="拖动选中波形，单独增减分贝">区间音量</button>
             <button type="button" class="clip-button" id="clip-zoom-range">放大到选段</button>
             <button type="button" class="clip-button" id="clip-zoom-full">查看全场</button>
             <span class="clip-drag-help">滚轮缩放 · Shift 滚轮平移 · 空格试听</span>
@@ -518,12 +736,15 @@
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
   <script src="lyric-parser.js?v=20261213-paste1"></script>
+  <script src="lyric-timing.js?v=1"></script>
+  <script src="timing-wave.js?v=1"></script>
+  <script src="timing-editor.js?v=1"></script>
   <script src="video-frame.js"></script>
   <script src="export-timeline.js"></script>
   <script src="recording-export.js"></script>
   <script src="vinyl-theme.js?v=merge1"></script>
-  <script src="hydrogen-theme.js?v=lyric-spacing2"></script>
-  <script src="center-record.js?v=fonts1"></script>
+  <script src="hydrogen-theme.js?v=timing1"></script>
+  <script src="center-record.js?v=timing1"></script>
   <script src="flow-text-cache.js?v=2"></script>
   <script src="layout-presets.js?v=1"></script>
   <script src="layout-editor.js?v=liubai1"></script>
@@ -531,20 +752,28 @@
   <script src="lyric-contrast.js?v=1"></script>
   <script src="pendants.js?v=liubai1"></script>
   <script src="pendant-storage.js?v=1"></script>
-  <script src="pendant-manager.js?v=liubai1"></script>
+  <script src="pendant-manager.js?v=seq1"></script>
   <script src="studio-fonts.js?v=rain1"></script>
-  <script src="clip-waveform.js?v=source1"></script>
+  <script src="clip-waveform.js?v=25"></script>
   <script src="clip-range-drag.js?v=4"></script>
   <script src="clip-audio-segments.js"></script>
-  <script src="clip-wave-edit.js?v=source1"></script>
-  <script src="clip-panel.js?v=desk3"></script>
-  <script src="liubai.js?v=1"></script>
+  <script src="clip-wave-edit.js?v=mute1"></script>
+  <script src="clip-tools.js?v=25"></script>
+  <script src="concert.js?v=25"></script>
+  <script src="clip-tools-ui.js?v=25"></script>
+  <script src="mute-regions.js?v=25"></script>
+  <script src="concert-wave.js?v=25"></script>
+  <script src="concert-desk.js?v=25"></script>
+  <script src="clip-panel.js?v=25"></script>
+  <script src="liubai.js?v=timing1"></script>
   <script src="rain-scene.js?v=scene1"></script>
-  <script src="rain-background.js?v=scene1"></script>
-  <script src="rain-theme.js?v=scene1"></script>
-  <script src="arcade-engine.js?v=1"></script>
-  <script src="rain-export.js?v=scene1"></script>
+  <script src="rain-background.js?v=seq1"></script>
+  <script src="rain-theme.js?v=timing1"></script>
+  <script src="arcade-engine.js?v=timing1"></script>
+  <script src="theme-sequence.js?v=1"></script>
+  <script src="sequence-editor.js?v=1"></script>
+  <script src="rain-export.js?v=seq1"></script>
   <script src="lyric-search.js?v=1"></script>
-  <script src="app.js?v=20261217-scene1"></script>
+  <script src="app.js?v=import1"></script>
 </body>
 </html>

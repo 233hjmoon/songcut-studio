@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const {cleanLyricPaste,parseLyricText,matchTranslations}=require('../lyric-parser.js');
 
 test('web spaces and trailing escapes disappear before parsing, without altering stamps',()=>{
-  const input='[00:31.960]屋顶上\\&nbsp;新雨\\&nbsp;落在瓦片上\\\r\n[01:26.90]沿着小路\\&nbsp;as\\&nbsp;if\\&nbsp;we\\&nbsp;could\\&nbsp;fly\\';
+  const input='[00:31.960]有的时候\\&nbsp;没有新闻\\&nbsp;就是好新闻\\\r\n[01:26.90]疯狂世界\\&nbsp;but\\&nbsp;do\\&nbsp;we\\&nbsp;really\\&nbsp;care\\';
   const clean=cleanLyricPaste(input);
-  assert.equal(clean,'[00:31.960]屋顶上 新雨 落在瓦片上\r\n[01:26.90]沿着小路 as if we could fly');
+  assert.equal(clean,'[00:31.960]有的时候 没有新闻 就是好新闻\r\n[01:26.90]疯狂世界 but do we really care');
   assert.deepEqual(parseLyricText(clean).map(l=>l.time),['00:31.960','01:26.90']);
 });
 test('paste preserves translation alignment, existing punctuation and literal text',()=>{

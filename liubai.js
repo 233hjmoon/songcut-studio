@@ -81,7 +81,7 @@ function bind(get,onChange,locked,redraw){
   }
   const clamp = x => Math.min(1, Math.max(0,x));
   function timing(line, limit) {
-    let raw = line.text;
+    let raw = line.wordMs?window.SongcutTiming.tagged(line):line.text;
     const markers = [];
     const characters = [];
     let cursor = 0;
@@ -335,7 +335,7 @@ function renderAt(t){
   for(let i=start;i<=end;i++)layoutLine(lines[i],size);
   if(mode==='solo'){
     if(overlap && entering<1)paintRow(prior,textY-48*entering,1-.04*entering,1-entering,3*entering,false,t);
-    if(active)paintRow(focus,textY+45*(1-entering),.97+.03*entering,entering*fade,0,false,t);
+    if(active)paintRow(focus,textY+45*(1-entering),.97+.03*entering,entering*fade,0,!!focus.wordMs,t);
 
     return;
   }
@@ -357,7 +357,7 @@ function renderAt(t){
     if(!overlap)alpha*=entering;
     alpha*=fade;
     const scale=.76+.24*emphasis;
-    paintRow(lines[i],textY+centers[i]-center,scale,alpha,blur*(1-emphasis),mode==='sweep'&&i===k&&active,t);
+    paintRow(lines[i],textY+centers[i]-center,scale,alpha,blur*(1-emphasis),(mode==='sweep'||!!lines[i].wordMs)&&i===k&&active,t);
   }
 
 }
@@ -404,5 +404,9 @@ function prepare(o,duration,fps){
   }
   return data;
 }
-return {normalize,refresh,frame,draw,bind,prepare,shiftWords};
+function readyArt(){
+  if(!art.src)art.src='liubai-cover.png';
+  return art.decode();
+}
+return {normalize,refresh,frame,draw,bind,prepare,shiftWords,readyArt};
 })();

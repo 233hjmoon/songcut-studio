@@ -59,7 +59,7 @@
     });
   }
 
-  function attach({ api, onImport, confirmImport, isLocked, onBusyChange }) {
+  function attach({ api, onImport, confirmImport, isLocked, onBusyChange, concertHost }) {
     const get = name => document.getElementById("clip-" + name);
     const video = get("video"), picker = get("file");
     const startInput = get("start"), endInput = get("end"), seek = get("seek");
@@ -69,17 +69,25 @@
     let accompanimentFile, accompanimentUrl, originalMuted = null, previewSequence = 0;
     const cutStart = get("cut-start"), cutEnd = get("cut-end");
     const accompaniment = get("accompaniment-player"), audioPicker = get("accompaniment"), audioStart = get("accompaniment-start");
-    let file, objectUrl, duration = 0, task, playingSegment = false;
+    let file, objectUrl, duration = 0, task, playingSegment = false, desk;
+    let prepared = null;
+    const importInfo = get("import-info"), importProgress = get("import-progress");
     const waves = root.SongcutClipWaveform.attach({ api, upload: uploadMedia, onSeek: seekTo });
 
     const clipPreview = rail.closest(".clip-preview");
-    const markMode = { range: get("drag-range"), cut: get("drag-cut") };
+    const T=root.SongcutClipTools,UI=root.ClipToolsUI,listen=UI.listener(api);
+    const processed=new Audio();
+    let preparing=false;
+    const markMode = { gain:get("drag-gain"), range: get("drag-range"), cut: get("drag-cut"), mute: get("drag-mute") };
+    const C=root.SongcutConcert, M=root.SongcutMutes;
+    const dragHelp=clipPreview.querySelector(".clip-drag-help"), defaultHelp=dragHelp.textContent;
     let dragMode = "range", dragDraft = null;
 
     const ruler = get("ruler"), block = get("audio-block"), overview = get("overview-window");
     const audioPlot = get("wave-accompaniment").querySelector(".clip-wave-plot");
     const moveAudio = get("move-audio"), alignAudio = get("align-audio");
     function setAudioMoveMode(enabled) {
+      if(enabled&&["mute","gain"].includes(dragMode))markMode.range.click();
       moveAudio.setAttribute("aria-pressed", String(enabled));
       audioPlot.classList.toggle("move-audio", enabled);
     }
@@ -198,6 +206,7 @@
     clipPreview.addEventListener("wheel", event => {
       if (!duration || task || !event.target.closest(".clip-waveforms,#clip-ruler,#clip-rail")) return;
       event.preventDefault();
+      if(muteLayers.some(m=>m.dragging()))return;
       const [a,b] = visible(), span = b-a;
       const box = ruler.getBoundingClientRect();
       const fraction = clamp((event.clientX-box.left)/box.width, 0, 1);
@@ -217,7 +226,33 @@
       }
       return pos;
     }
+    const rawMutes=i=>desk?.getMutes(i)??M.empty;
+    const rawGains=i=>desk?.getGains(i)??T.empty;
+    const muteLayers=[get("wave-source").querySelector(".clip-wave-plot"),audioPlot].flatMap((surface,i)=>{
+      const common={
+      count:1,view:visible,fmt:formatTime,
+      active:()=>dragMode==="mute"&&!!duration,
+      ready:(_,restore)=>{
+        if(!desk?.canMute())return false;
+        if(!restore&&i&&!accompanimentFile){tell("请先选择伴奏。",true);return false}
+        return true;
+      },
+      pause:pausePreview,seek:seekTo,
+      help:text=>{dragHelp.textContent=text},
+      };
+      return [M.bind(surface,{...common,list:()=>rawMutes(i),commit:(_,list)=>{
+        if(desk.setMutes(i,list))tell((i?"伴奏":"录播原声")+(list.length?" · "+list.length+" 个静音区":" · 已恢复声音"));
+      }}),UI.gainLayer(surface,{...common,
+        active:()=>dragMode==="gain"&&!!duration,list:()=>rawGains(i),
+        commit:(_,list)=>{if(desk.setGains(i,list))tell((i?"伴奏":"录播原声")+" · 已调整区间音量")}
+      })];
+    });
+    function drawMutes(){for(const layer of muteLayers)layer.draw()}
+    M.gate(video,()=>desk?.mixing()?M.empty:rawMutes(0));
+    let backingMutes=[];
+    M.gate(accompaniment,()=>backingMutes,()=>accompaniment.currentTime-audioOffset());
     function paintDesk() {
+      drawMutes();
       const [a,b] = visible(), span = b-a || 1;
       const [first,last] = pickedRange();
       const percent = t => 100*clamp((t-a)/span,0,1);
@@ -352,8 +387,10 @@
     for (const mode of Object.keys(markMode)) {
       markMode[mode].addEventListener("click", () => {
         dragMode = mode;
-        markMode.range.setAttribute("aria-pressed", String(mode === "range"));
-        markMode.cut.setAttribute("aria-pressed", String(mode === "cut"));
+        for(const [key,button] of Object.entries(markMode))button.setAttribute("aria-pressed",String(mode===key));
+        if(mode==="mute"||mode==="gain")setAudioMoveMode(false);
+        dragHelp.textContent=mode==="mute"?M.hint:mode==="gain"?UI.gainHint:defaultHelp;
+        drawMutes();
         if (mode === "cut") get("precision").open = true;
         const side = get("precision").closest(".clip-side");
         if (side.scrollHeight > side.clientHeight) {
@@ -367,7 +404,7 @@
     for (const surface of clipPreview.querySelectorAll(".clip-range-track")) {
       root.SongcutClipRangeDrag.bind(surface, {
         getDuration: () => visible()[1]-visible()[0],
-        getOrigin: () => visible()[0], isReady: () => duration > 0 && !task && !isLocked() &&
+        getOrigin: () => visible()[0], isReady: () => !["mute","gain"].includes(dragMode) && duration > 0 && !task && !isLocked() &&
           !(surface === audioPlot && movingAudio() && !moveAudio.disabled),
         onBegin: pausePreview, onSeek: seekTo,
         onDraft: range => { dragDraft = range; showDragRange(); },
@@ -386,6 +423,7 @@
     }
 
     function refresh() {
+      desk?.refresh();
       const [start, end] = pickedRange();
       const ready = duration > 0 && !task;
       const valid = ready && !previewError(start, end);
@@ -396,19 +434,21 @@
       const edited = keptDuration(start, end);
       get("length").textContent = valid ? formatTime(edited) : "–";
       renderPrecision(ready);
-      markMode.range.disabled = markMode.cut.disabled = Boolean(task);
+      markMode.range.disabled = markMode.cut.disabled = markMode.mute.disabled = markMode.gain.disabled = Boolean(task);
       showDragRange();
       waves.update({ duration, range: [start, end], cuts, offset: audioOffset(), viewport: visible(), locked: Boolean(task) });
       paintDesk();
       picker.disabled = Boolean(task);
       [startInput, endInput, seek, get("set-start"), get("set-end")].forEach(control => { control.disabled = !ready; });
-      [play, send].forEach(control => { control.disabled = !valid; });
-      play.textContent = playingSegment && !video.paused ? "暂停选段" : cuts.length || accompanimentFile ? "试听精剪" : "试听选段";
-      get("close").textContent = task ? "取消剪辑" : "清空录播";
-      get("close").disabled = !file || Boolean(task?.controller.signal.aborted);
+      [play, send, get("send-timing")].forEach(control => { control.disabled = !valid; });
+      play.textContent = preparing ? "取消准备" : playingSegment && !video.paused ? "暂停选段" : cuts.length || accompanimentFile ? "试听精剪" : "试听选段";
+      get("close").textContent = task?.importing ? "取消导入" : task ? "取消剪辑" : "清空录播";
+      get("close").disabled = (!file && !task) || Boolean(task?.controller.signal.aborted);
     }
 
     function resetSource() {
+      listen.reset();desk?.reset();
+      if(accompanimentFile)clearAccompaniment();
       windowRange = null;
       cutHistory.length = 0;
       pausePreview();
@@ -416,12 +456,15 @@
       cutStart.value = cutEnd.value = "";
       duration = 0;
       file = null;
+      prepared = null;
+      importInfo.hidden = importProgress.hidden = true;
+      importInfo.textContent = "";
       waves.reset("source");
       waves.move(0);
       video.pause();
       video.removeAttribute("src");
       video.load();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (objectUrl?.startsWith("blob:")) URL.revokeObjectURL(objectUrl);
       objectUrl = null;
       video.hidden = true;
       get("empty").hidden = false;
@@ -437,7 +480,7 @@
     function leave() {
       if (task) {
         task.controller.abort();
-        tell("正在取消剪辑……");
+        tell(task.importing ? "正在取消导入……" : "正在取消剪辑……");
         refresh();
         return;
       }
@@ -445,16 +488,116 @@
       tell();
     }
 
+    function importNotice(text, error=false) {
+      importInfo.hidden = !text;
+      importInfo.classList.toggle("clip-error", error);
+      importInfo.textContent = text;
+    }
+
+    // Decode a frame before replacing the active recording or its cut history.
+    function verifyPreview(url, signal) {
+      signal.throwIfAborted();
+      return new Promise((resolve, reject) => {
+        const probe = document.createElement("video");
+        const abort = () => finish(signal.reason);
+        const timer = setTimeout(() => finish(Error("读取预览超时，请重试。")), 30000);
+        function finish(error) {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+          probe.onerror = probe.onloadeddata = null;
+          probe.removeAttribute("src");
+          probe.load();
+          if (error) reject(error); else resolve();
+        }
+        signal.addEventListener("abort", abort, {once:true});
+        probe.muted = true;
+        probe.preload = "auto";
+        probe.onerror = () => finish(Error("浏览器无法播放转换后的录播，请检查源文件。"));
+        probe.onloadeddata = () => finish(probe.videoWidth && Number.isFinite(probe.duration) && probe.duration>0 ?
+          null : Error("预览画面或时长无效。"));
+        probe.src = url;
+      });
+    }
+
+    async function importRecording(selected, container) {
+      const controller = new AbortController(), signal = controller.signal;
+      const modes = {copy:"无损转封装",audio:"音频转 AAC，画面保留原编码",video:"画面转 H.264",both:"画面转 H.264，音频转 AAC"};
+      const panel = document.getElementById("workspace-clip");
+      const controls = panel.querySelectorAll("#cc-bar,#cc-desk,#cc-library,.clip-editor,.clip-audio-desk");
+      let path, accepted = false;
+      const cancel = () => {
+        if (path && !accepted) fetch(path+"/cancel",{method:"POST",keepalive:true}).catch(()=>{});
+      };
+      const abort = () => controller.abort();
+      window.addEventListener("pagehide",abort);
+      task = {controller, importing:true};
+      desk?.stop(); pausePreview(); onBusyChange(true);
+      controls.forEach(node => node.inert = true);
+      refresh();
+      importProgress.hidden = false; importProgress.value = 0;
+      importNotice("正在检查本机录播服务…");
+      try {
+        const status = await api("/api/status",{signal});
+        if (!status.recordingImport) throw Error("请先保存工程，关闭并重新启动 8772 制作台以启用录播导入。");
+        if (!status.available) throw Error("找不到内置 FFmpeg，请检查制作台目录。");
+        const {id} = await api("/api/waveforms", {method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({kind:"source",container})});
+        path = "/api/waveforms/"+id;
+        signal.throwIfAborted();
+        await uploadMedia(path+"/media", selected, signal, v=>{
+          importProgress.value=v*.35;
+          importNotice("读取 "+container.toUpperCase()+" 到本机缓存 · "+Math.round(v*100)+"%");
+        });
+        await api(path+"/prepare",{method:"POST",signal});
+        let state;
+        for (;;) {
+          state = await api(path+"/status",{signal});
+          if (state.state==="ready") break;
+          if (state.state!=="converting") throw Error(state.error||"录播处理已停止。");
+          importProgress.value=.35+.62*(state.progress||0);
+          importNotice((modes[state.conversion]||"分析音视频编码")+" · "+Math.round(state.progress*100)+"%");
+          await new Promise(resolve=>setTimeout(resolve,250));
+        }
+        const url = new URL(path+"/preview.mp4", location.href).href;
+        importNotice("正在校验预览画面…");
+        await verifyPreview(url, signal);
+        signal.throwIfAborted();
+        resetSource();
+        prepared = {id,path};
+        file = selected;
+        objectUrl = url;
+        get("filename").textContent=file.name;
+        video.src=url;
+        accepted=true;
+        importNotice(container.toUpperCase()+" · "+(state.conversion==="copy"?"无损转封装完成":modes[state.conversion]+" · 已就绪"));
+        tell("正在读取录播……");
+      } catch (e) {
+        const text = (signal.aborted?"已取消导入":e.message||"录播导入失败").replace(/。$/,"")+(file?" · 已保留原录播和选段":"");
+        importNotice(text,!signal.aborted);
+        tell(text,!signal.aborted);
+      } finally {
+        window.removeEventListener("pagehide",abort);
+        cancel();
+        task=null;importProgress.hidden=true;
+        controls.forEach(node=>node.inert=false);
+        onBusyChange(false);refresh();
+      }
+    }
+    window.addEventListener("pagehide",event=>{
+      if(!event.persisted&&prepared)fetch(prepared.path+"/cancel",{method:"POST",keepalive:true}).catch(()=>{});
+    });
     get("close").addEventListener("click", leave);
     picker.addEventListener("change", () => {
       const selected = picker.files?.[0];
       picker.value = "";
       if (!selected || task) return;
-      resetSource();
       if (!selected.size || selected.size > MAX_SIZE) {
         tell("请选择大小在 8 GB 以内的有效录播。", true);
         return;
       }
+      const container = selected.name.match(/\.(flv|mkv|ts|mts|m2ts)$/i)?.[1].toLowerCase();
+      if (container) return importRecording(selected, container);
+      resetSource();
       file = selected;
       objectUrl = URL.createObjectURL(file);
       get("filename").textContent = file.name;
@@ -475,7 +618,8 @@
       endInput.value = formatTime(duration);
       get("total").textContent = formatTime(duration);
       tell(validateRange(0, duration, duration));
-      waves.load("source", file, video.duration);
+      waves.load("source", file, video.duration, prepared);
+      desk?.open(file,duration);
       refresh();
     });
     video.addEventListener("error", () => {
@@ -607,6 +751,8 @@
     }
 
     function stopPreview() {
+      if(preparing)listen.abort();
+      preparing=false;processed.pause();
       playingSegment = false;
       ++previewSequence;
       accompaniment.pause();
@@ -709,9 +855,14 @@
 
     const clipWorkspace = document.getElementById("workspace-clip");
     document.addEventListener("keydown", event => {
-      if (event.defaultPrevented || event.target.closest?.("dialog")) return;
+      if (event.defaultPrevented || desk?.mixing() || event.target.closest?.("dialog")) return;
       if (!clipWorkspace.hidden && !task && !isLocked() && !event.isComposing &&
           !event.target.closest?.("input:not([type=range]),textarea,select,[contenteditable=true]")) {
+        if(["mute","gain"].includes(dragMode)&&(event.ctrlKey||event.metaKey)&&["z","y"].includes(event.key.toLowerCase())){
+          event.preventDefault();
+          if(!event.repeat){desk.undoMute(event.shiftKey||event.key.toLowerCase()==="y");tell()}
+          return;
+        }
         if (event.key==="Delete" && dragMode==="cut" && cutStart.value && cutEnd.value) {
           event.preventDefault(); get("add-cut").click(); return;
         }
@@ -731,7 +882,23 @@
       if (!event.repeat) play.click();
     });
 
+    function audioEdits(start,end,ordered,alternate){
+      const i=alternate?1:0,ranges=ordered||C.keep(start,end,cuts);
+      const zones=C.projectMutes(rawMutes(i),ranges);
+      const gains=T.project(rawGains(i),ranges);
+      return {sound:desk?.getSound()||{},mutes:[zones,[],[]],gains:[gains,[],[]]};
+    }
+    async function buildRaw(signal,sound){
+      const [start,end]=pickedRange(),error=previewError(start,end);
+      if(error)throw Error(error);
+      const payload={start,end,cuts:cuts.map(p=>p.slice()),filename:file.name,
+        ...audioEdits(start,end,null,accompanimentFile),sound,
+        accompaniment:!!accompanimentFile,accompanimentStart:accompanimentFile?audioOffset():0};
+      payload.waveformSources=await waves.sources(signal);
+      return payload;
+    }
     play.addEventListener("click", async () => {
+      if(preparing){pausePreview();tell();refresh();return}
       if (playingSegment && !video.paused) {
         pausePreview();
         refresh();
@@ -740,11 +907,32 @@
       const [start, end] = pickedRange();
       const error = previewError(start, end);
       if (error) return tell(error, true);
-      const activeAudio = Boolean(accompanimentFile);
+      const sound=desk.getSound();
+      const useProcessed=T.hasSound(sound)||T.project(rawGains(accompanimentFile?1:0),C.keep(start,end,cuts)).length>0;
+      if(useProcessed){
+        pausePreview();
+        const seq=previewSequence;
+        preparing=true;refresh();
+        try{
+          const url=await listen.prepare(signal=>buildRaw(signal,sound),tell);
+          if(seq!==previewSequence)return;
+          if(processed.src!==url)processed.src=url;
+          processed.currentTime=0;tell();
+        }catch(e){
+          if(seq===previewSequence){tell(e.message,true);preparing=false;refresh()}
+          return;
+        }
+        preparing=false;
+      }
+      const activeAudio = !useProcessed&&Boolean(accompanimentFile);
       const offset = activeAudio ? audioOffset() : 0;
+      backingMutes=activeAudio&&rawMutes(1).length?C.projectMutes(rawMutes(1),C.keep(start,end,cuts)):[];
       const sequence = ++previewSequence;
       video.currentTime = start;
       playingSegment = true;
+      if(useProcessed){
+        originalMuted=video.muted;video.muted=true;
+      }
       if (activeAudio) {
         originalMuted = video.muted;
         video.muted = true;
@@ -752,7 +940,7 @@
       }
       try {
         const playing = video.play();
-        await Promise.all(activeAudio && offset>=0 ? [playing, accompaniment.play()] : [playing]);
+        await Promise.all(useProcessed?[playing,processed.play()]:activeAudio && offset>=0 ? [playing, accompaniment.play()] : [playing]);
         function advance() {
           if (sequence !== previewSequence || !playingSegment || video.paused) return;
           let position = video.currentTime;
@@ -766,6 +954,11 @@
           }
           const cut = cuts.find(([first, last]) => position >= first && position < last);
           if (cut) video.currentTime = position = cut[1];
+          if(useProcessed){
+            const t=editedElapsed(start,position);
+            if(!processed.seeking&&Math.abs(processed.currentTime-t)>.09)processed.currentTime=t;
+            if(processed.paused&&t<keptDuration(start,end)-.05)processed.play().catch(()=>pausePreview());
+          }
           if (activeAudio) {
             const target = offset + editedElapsed(start, position);
             if (target < 0 || target >= accompaniment.duration) {
@@ -798,16 +991,17 @@
       let at=start;
       for (const [first,last] of cuts) { ranges.push([at,first]); at=last; }
       ranges.push([at,end]);
-      window.editClipWave(file,duration,renderClip,{url:objectUrl,ranges,peak:waves.sourcePeak,
+      window.editClipWave(file,duration,renderClip,{url:objectUrl,ranges,peak:waves.sourcePeak,mutes:rawMutes(0),
         cancel:()=>task?.controller.abort()});
     };
     send.addEventListener("click", () => renderClip());
-    async function renderClip(ordered, report) {
+    get("send-timing").addEventListener("click", () => renderClip(null, null, true));
+    async function renderClip(ordered, report, timing = false) {
       if (!file || task || isLocked()) return;
       const [start, end] = pickedRange();
       const error = ordered ? validateRange(start,end,duration) : previewError(start, end);
       if (error) return tell(error, true);
-      if (!ordered && !confirmImport()) return;
+      if (!ordered && !confirmImport(timing)) return;
       const input = file, alternate = ordered ? null : accompanimentFile;
       const offset = alternate ? audioOffset() : 0;
       const precise = Boolean(cuts.length || alternate);
@@ -828,7 +1022,10 @@
       try {
         updateProgress("正在准备本机剪辑……", 0);
         const availability = await api("/api/status", { signal });
-        if (ordered && !availability.orderedClipEngine) throw new Error("请重新启动 8771 剪辑开发版，启用录播音画编辑。");
+        const edits=audioEdits(start,end,ordered,alternate);
+        if((T.hasSound(edits.sound)||edits.gains[0].length)&&availability.clipTools!==1)throw Error("请重启 8772 版，以使用声音优化。");
+        if(edits.mutes[0].length&&availability.muteRegions!==1)throw new Error("当前后台不支持静音区，请重新启动 8772 剪辑开发版。");
+        if (ordered && !availability.orderedClipEngine) throw new Error("请重新启动 8772 剪辑开发版，启用录播音画编辑。");
         if (availability.clipEngine !== 1) throw new Error("请关闭并重新启动开发版，再使用剪辑面板。");
         if (offset < 0 && !availability.clipAudioDelay) throw new Error("请先记录切点，关闭并重启开发版以启用伴奏延后导出。");
         if (precise && availability.precisionClipEngine !== 1) throw new Error("请关闭并重新启动开发版，再使用精剪。");
@@ -837,7 +1034,7 @@
         const waveformSources = await waves.sources(signal);
         const created = await api("/api/clips", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ start, end, filename: input.name, waveformSources, ...(ordered ? {ordered} : precise && { cuts, accompaniment: Boolean(alternate), accompanimentStart: offset }) })
+          body: JSON.stringify({ start, end, filename: input.name, waveformSources, ...edits, ...(ordered ? {ordered} : precise && { cuts, accompaniment: Boolean(alternate), accompanimentStart: offset }) })
         });
         job = "/api/clips/" + created.id;
         signal.throwIfAborted();
@@ -878,8 +1075,8 @@
           video.src=objectUrl;
           return;
         }
-        onImport(new File([blob], name, { type: "video/mp4" }));
-        tell("片段已送入制作台。");
+        onImport(new File([blob], name, { type: "video/mp4" }),timing);
+        tell(timing?"片段已送入歌词对轴。":"片段已送入制作台。");
       } catch (error) {
         if (job) api(job + "/cancel", { method: "POST" }).catch(() => {});
         if (signal.aborted) tell("剪辑已取消，可调整起止时间后再试。");
@@ -893,7 +1090,22 @@
       }
     }
     refresh();
-    return { pause: pausePreview };
+    desk=window.attachConcertDesk({
+      ...concertHost,api,waves,video,drawMutes,listen,buildRaw,parse:parseTime,rawPosition:()=>Math.max(0,editedElapsed(pickedRange()[0],video.currentTime)),upload:uploadMedia,fmt:formatTime,
+      busy:()=>!!task||isLocked(),lock:onBusyChange,stop:pausePreview,seek:seekTo,
+      get:()=>({duration,file,objectUrl,cuts:cuts.map(c=>c.slice()),range:pickedRange(),
+        backing:accompanimentFile,offset:audioOffset(),backDuration:accompaniment.duration,
+        error:previewError(...pickedRange())}),
+      setRange(a,b,items,focus=false){
+        pausePreview();cuts.splice(0,cuts.length,...items.map(x=>x.slice()));cutHistory.length=0;
+        startInput.value=formatTime(a);endInput.value=formatTime(b);cutStart.value=cutEnd.value="";
+        if(focus){seekTo(a);setWindow(a,Math.max(.3,b-a));}
+        updateRange();
+      },
+      relink(file,offset){replaceBacking(file,offset)},
+      clearBacking:clearAccompaniment
+    });
+    return { pause(){desk.stop();pausePreview()},desk };
   }
 
   const api = { parseTime, formatTime, validateRange, attach };

@@ -251,7 +251,7 @@ function configure(project,lyrics,parse,duration,placeholder){
  shade=style.shade||0;
  const font=project.fonts.rainLyric,custom=window.SongcutStudioFonts?.get(font);
  const nextFace=custom?.family||style.face;
- const key=JSON.stringify([nextFace,project.fontSizes.rainLyric,style.spacing,style.area,style.seed,duration,placeholder,lyrics.map(l=>[l.time,l.text])]);
+ const key=JSON.stringify([nextFace,project.fontSizes.rainLyric,style.spacing,style.area,style.seed,duration,placeholder,lyrics.map(l=>[l.time,l.text,l.wordMs])]);
  if(lastKey===key)return;
  lastKey=key;cache.clear();
  face=nextFace;zoom=1.22*(project.fontSizes.rainLyric||100)/100;gap=style.spacing/100;
@@ -266,13 +266,14 @@ function configure(project,lyrics,parse,duration,placeholder){
   const t=parse(line.time);
   if(!text||!Number.isFinite(t)||t>=duration)continue;
   if(rows.length&&rows.at(-1).t===t)rows.at(-1).text+='　'+text;
-  else rows.push({text,t});
+  else rows.push({text,t,line});
  }
- scenes=rows.map(({text,t},i)=>{
-   const span=Math.max(.06,Math.min(7,(rows[i+1]?.t??duration)-t));
+ scenes=rows.map(({text,t,line},i)=>{
+   const cues=line.wordMs&&window.SongcutTiming.characters(line,t,rows[i+1]?.t??duration);
+   const span=Math.max(.06,Math.min(cues?Math.max(7,cues.at(-1)-t+1.5):7,(rows[i+1]?.t??duration)-t));
    const [x,y,size]=[[1071,426,58],[589,697,49],[1130,642,55],[913,399,55]][i%4];
    const count=[...text].length;
-   const times=Array.from(text,(_,n)=>n/Math.max(1,count-1)*Math.min(4.4,span*.65));
+   const times=Array.from(text,(_,n)=>cues?.[n]!=null?cues[n]-t:n/Math.max(1,count-1)*Math.min(4.4,span*.65));
    times.span=span;
    return [text,x,y,size,0,t,times]
  });

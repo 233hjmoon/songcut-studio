@@ -11,7 +11,7 @@ function normalize(value){
     seed:Number.isInteger(value?.seed)&&value.seed>=0&&value.seed<=4294967295?value.seed:seed()};
 }
 function timeline(lines,parseTime,duration,mode){
-  const sorted=lines.map(l=>({start:parseTime(l.time),
+  const sorted=lines.map(l=>({line:l,start:parseTime(l.time),
     text:l.text.replace(/<\d+:\d+(?:[.:]\d+)?>/g,'').trim().replace(/\s+/g,'·')}))
     .filter(l=>l.text&&l.start>=0&&l.start<duration).sort((a,b)=>a.start-b.start);
   const rows=[];
@@ -24,16 +24,23 @@ function timeline(lines,parseTime,duration,mode){
   const rounds=Math.max(1,Math.ceil(rows.length/24)), sections=Math.min(rows.length,rounds*4);
   for(let j=0;j<rows.length;j++){
     const k=mode==='mix'?Math.floor(j*sections/rows.length)%4:modes.indexOf(mode);
-    const {text,start}=rows[j], end=Math.min(start+9,rows[j+1]?.start??duration);
+    const {text,start,line}=rows[j],limit=rows[j+1]?.start??duration;
+    const raw=line.wordMs&&root.SongcutTiming.characters(line,start,limit);
+    const hits=raw&&Array.from(line.text).flatMap((ch,i,arr)=>i&&/\s/.test(ch)&&/\s/.test(arr[i-1])?[]:[raw[i]]);
+    const end=Math.min(Math.max(start+9,(hits?.at(-1)??start)+1),limit);
     const chars=Array.from(text), pages=Math.ceil(chars.length/(k===3?8:11));
+    const points=hits?.length===chars.length?hits:null;
+    const cuts=Array.from({length:pages+1},(_,p)=>p===pages?end:points?.[R(p*chars.length/pages)]??start+(end-start)*p/pages);
+    const usable=points&&cuts.every((t,i)=>!i||t-cuts[i-1]>.012);
     for(let p=0;p<pages;p++){
       const s=chars.slice(R(p*chars.length/pages),R((p+1)*chars.length/pages));
-      const at=start+(end-start)*p/pages, until=start+(end-start)*(p+1)/pages;
+      const at=usable?cuts[p]:start+(end-start)*p/pages, until=usable?cuts[p+1]:start+(end-start)*(p+1)/pages;
+      const taps=usable?points.slice(R(p*chars.length/pages),R((p+1)*chars.length/pages)):null;
       let block=blocks.at(-1);
       if(!block||block.k!==k||block.E.length===12||at>block.end+.00001){
         block={k,start:at,end:at,E:[]}; blocks.push(block);
       }
-      block.E.push({s,start:at,end:until,len:until-at});
+      block.E.push({s,start:at,end:until,len:until-at,...(taps?{taps}:{})});
       block.end=until;
     }
   }
@@ -89,7 +96,7 @@ function create(){
   const idle=new Uint8Array(640*360);
   let artist,title,D,blocks=[],signature,setting,active,game;
   function configure(project,lines,parseTime,duration){
-    const key=JSON.stringify([project.arcade,project.title,project.artist,duration,lines.map(x=>[x.time,x.text])]);
+    const key=JSON.stringify([project.arcade,project.title,project.artist,duration,lines.map(x=>[x.time,x.text,x.wordMs])]);
     if(key===signature)return;
     D=duration;setting=normalize(project.arcade);
     title=project.title.trim()||'未命名歌曲';artist=project.artist.trim()||'PLAYER 01';
@@ -170,15 +177,15 @@ function create(){
       if(len<.62)amount=n;
       const groups=Math.ceil(n/amount);
       const B=Math.min(.485,len*.61/Math.max(1,groups-1));
-      const times=Array.from({length:groups},(_,j)=>start+B*j);
+      const times=E[i].taps||Array.from({length:groups},(_,j)=>start+B*j);
       const glyphs=[];
 
       for(let j=0;j<n;j++){
         let x=32+576*(j+.5)/n;
         const rows=raster(s[j],size),w=Math.max(...rows.map(r=>(r.at(-1)??-1)+1));
         const x0=32+pitch*R((x-32)/pitch-w/2),y0=44+pitch*R(72/pitch-rows.length/2);
-        const hit=times[Math.floor(j/amount)];
-        if(j%amount===0)events.push({t:hit,a:[],live:true});
+        const hit=times[E[i].taps?j:Math.floor(j/amount)];
+        if(!j||events.at(-1).t!==hit)events.push({t:hit,a:[],live:true});
         events.at(-1).a.push(x);
         let pixels=[];
         for(let y=0;y<rows.length;y++)for(let b of rows[y]){
@@ -318,9 +325,15 @@ function create(){
      const span=isRow?s*n+11:s+12;
      let q=Math.max(0,(t-first)/dt+2);
      let got=Math.min(n,Math.max(0,Math.floor((t-first)/dt+1e-6)+1));
-     let v=sat((t-leave)/(end-leave));
-     if(t>=first+(n-1)*dt){
-      q=n+1+(column?0:2)*sat((t-first-(n-1)*dt)/(2.04*dt))
+     const taps=E[idx].taps,lastHit=taps?.at(-1)??first+(n-1)*dt;
+     if(taps&&t>=first){
+       got=taps.findLastIndex(v=>v<=t)+1;
+       if(got>0&&got<n)q=got+1+sat((t-taps[got-1])/(taps[got]-taps[got-1]));
+     }
+     leave=Math.max(leave,lastHit);
+     let v=sat((t-leave)/Math.max(.001,end-leave));
+     if(t>=lastHit){
+      q=n+1+(column?0:2)*sat((t-lastHit)/(2.04*dt))
       if(!isRow){
        if(!column)for(let j=1;j<n+14;j++)path.push(vertical?[ex,y+sign*j*s]:[ex+j*s,y]);
        let travel=vertical?Math.abs(gateY-y)+(type==='elbow'?ex-x:0):gateX-x;
@@ -351,7 +364,7 @@ function create(){
         const k=sat((v-offset)/(type==='rain'?.53:1))
         b=y+(gateY+sign*(s*.5+3)-y)*(.34*k+.66*k*k);
        }
-       cell(line[j],a,b,s,j===0?.2:t-first-j*dt,dt);
+       cell(line[j],a,b,s,j===0?.2:t-(taps?.[j]??first+j*dt),dt);
       }
      }
      if(t>=leave-.32){
@@ -479,10 +492,13 @@ function create(){
      return {crates,notes,modes,shifts}
     }
     const cache=new Map()
-    function frame(m,t){
+    function frame(m,t,clock){
      if(!cache.has(m.id))cache.set(m.id,base(m));px.set(cache.get(m.id));
      const {crates,notes,modes,shifts}=state(m,t);
-     crates.forEach(([x,y],j)=>box(R(48+x*32),R(52+y*32),m.text[j],modes[j]))
+     crates.forEach(([x,y],j)=>{
+       const cue=m.taps?.[j],state=typeof cue==="number"?(clock>=cue?2:0):modes[j];
+       box(R(48+x*32),R(52+y*32),m.text[j],state)
+     })
      notes.forEach(([x,y],i)=>note(R(48+x*32)+shifts[i][0],R(52+y*32)+shifts[i][1]))
      return px
     }
@@ -504,11 +520,12 @@ function create(){
       appearances.set(m.id,(appearances.get(m.id)??0)+1);seen.set(m.id,i);
       m.text=tokens(s,m.boxes.length);
       const pace=m.times.at(-1).hit/(len-Math.min(1.4,len*.38));
+      if(E[i].taps)m.taps=tokens(E[i].taps,m.boxes.length);
       return {m,pace}
      });
      return {frame(t,i){
        const {m,pace}=plans[i];
-       let p=game.frame(m,(t-E[i].start)*pace);
+       let p=game.frame(m,(t-E[i].start)*pace,t);
        hud(t);return p
      }}
   }
@@ -709,7 +726,8 @@ function create(){
           rect(xx-18,yy-18,36,36,0);
           rect(xx-16,yy-17,32,34);rect(xx-17,yy-16,34,32);
           if(r<row)rect(xx-15,yy-15,30,30,0);
-          pen.glyph(v.lines[r][i],xx,yy,24,r<row?255:0);
+          const at=v.taps?.[r]?.[i];
+          if(typeof at!=="number"||stamp>=at)pen.glyph(v.lines[r][i],xx,yy,24,r<row?255:0);
         }
        }
       }
@@ -732,6 +750,7 @@ function create(){
     for(let i=0;i<E.length;i+=3){
       const plan=motion.make((code+i*607)>>>0),v=plan.boards[0];
       v.lines=[0,1,2].map(r=>tokens(E[i+r]?.s??[],v.n));
+      v.taps=[0,1,2].map(r=>E[i+r]?.taps?tokens(E[i+r].taps,v.n):null);
       // Only clear the rows that actually played on a partial final board.
       const rows=Math.min(3,E.length-i);
       if(rows<3){

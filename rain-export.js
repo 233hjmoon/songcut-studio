@@ -1,12 +1,12 @@
 // Encode the same deterministic canvas used for preview. Only compressed AVC
 // chunks cross the loopback connection. FFmpeg handles the source audio.
-window.encodeRain=async function({project,lines,parseTime,duration,fps,signal,send,progress,background}){
+window.encodeRain=async function({project,lines,parseTime,duration,fps,signal,send,progress,background,renderFrame}){
   if(!window.VideoEncoder||!window.VideoFrame)throw Error("浏览器不支持高速合成，请用新版 Chrome / Edge 或选择实时录制。");
   const config={codec:"avc1.42002a",width:1920,height:1080,framerate:fps,bitrate:fps===60?12500000:8500000,
     avc:{format:"annexb"},latencyMode:"realtime"};
   if(!(await VideoEncoder.isConfigSupported(config)).supported)throw Error("当前设备不支持此帧率的 H.264，请选择实时录制。");
-  const renderer=project.theme==="arcade"?ArcadeStudio.create():RainStudio.create();
-  renderer.configure(project,lines,parseTime,duration,false);
+  const renderer=renderFrame?null:project.theme==="arcade"?ArcadeStudio.create():RainStudio.create();
+  renderer?.configure(project,lines,parseTime,duration,false);
   const surface=document.createElement("canvas");
   surface.width=1920;surface.height=1080;
   const context=surface.getContext("2d",{alpha:false});
@@ -28,7 +28,9 @@ window.encodeRain=async function({project,lines,parseTime,duration,fps,signal,se
       if(failure)throw failure;
       const source=reader?await reader.frame(i/fps):undefined;
       signal.throwIfAborted();
-      renderer.render(context,i/fps,source);
+      if(renderFrame)await renderFrame(context,i/fps);
+      else renderer.render(context,i/fps,source);
+      signal.throwIfAborted();
       const frame=new VideoFrame(surface,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
       try{encoder.encode(frame,{keyFrame:i%(fps*2)===0})}finally{frame.close()}
       if(i%6===5)await new Promise(r=>setTimeout(r,0));

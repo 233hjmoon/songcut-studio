@@ -9,3 +9,9 @@ runtime/
 *.zip
 Thumbs.db
 .DS_Store
+/desktop/Songcut-Desktop/
+/desktop/core.xml
+/desktop/studio.ico
+/desktop/*.dll
+/desktop/*.exe
+/desktop/sample.*
