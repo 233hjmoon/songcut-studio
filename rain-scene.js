@@ -59,15 +59,16 @@
     return placed;
   }
 
-  function attachArea({style,save,draw,locked}){
-    const id=name=>document.getElementById(name);
+  function attachArea({style,save,draw,locked,theme='rain'}){
+    const winter=theme==='winter';
+    const id=name=>document.getElementById(name.replace(/^rain-/,theme+'-'));
     const overlay=id('rain-overlay'),box=id('rain-box'),edit=id('rain-edit');
     const full={x:0,y:0,w:1,h:1};
     let drag=null,editing=false,old=null;
     function show(a){
       box.hidden=!a;
       if(a)Object.assign(box.style,{left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'});
-      id('rain-size').textContent=a?Math.round(a.w*1920)+' × '+Math.round(a.h*1080):'原版落点';
+      id('rain-size').textContent=a?Math.round(a.w*1920)+' × '+Math.round(a.h*1080):winter?'默认位置':'原版落点';
     }
     function refresh(){
       const a=style().area;
@@ -77,8 +78,18 @@
       overlay.hidden=!editing;
       id('rain-redraw').hidden=!editing;
       id('rain-reset-area').disabled=!a&&!editing;
-      id('rain-shuffle').disabled=!a;
-      id('rain-all').setAttribute('aria-pressed',String(a?.w===1&&a?.h===1));
+      const randomized=!winter||style().randomPosition;
+      id('rain-shuffle').disabled=!a||!randomized;
+      id('rain-all').setAttribute('aria-pressed',String(randomized&&a?.w===1&&a?.h===1));
+      if(winter){
+        id('winter-randomPosition').checked=!!randomized;
+        id('winter-random-row').hidden=!a;
+        id('winter-position-note').textContent=editing?
+          '在预览上拖框，拖动框内移动，拉四角缩放。方向键微调，回车完成，Esc 取消。':
+          !a?'在预览上框选歌词和译文的位置，避开主播与聊天栏。':
+          randomized?'每句在框内换位置，预览和导出使用同一组位置。':'歌词和译文在框内居中，长句自动换行或缩小。';
+        return;
+      }
       id('rain-position-note').textContent=editing?
         '在画面上拖出矩形。拖动框内可移动，四角可缩放。按 Esc 取消。':
         a?'每句在区域内随机出现，长句会自动缩小。位置随项目保存。':
@@ -97,13 +108,19 @@
     edit.onclick=()=>{
       if(locked())return;
       if(editing)return end();
-      old={area:style().area,seed:style().seed};editing=true;refresh();
+      old={area:style().area,seed:style().seed};
+      if(winter)old.randomPosition=style().randomPosition;
+      editing=true;refresh();
       overlay.focus({preventScroll:true});
       overlay.scrollIntoView({block:'nearest'});
     };
     id('rain-redraw').onclick=()=>{if(editing&&!locked()){drag=null;show(null);overlay.focus()}};
-    id('rain-all').onclick=()=>{if(!locked()){end();commit({...full})}};
-    id('rain-reset-area').onclick=()=>{if(!locked()){end();commit(null)}};
+    id('rain-all').onclick=()=>{if(!locked()){end();if(winter)style().randomPosition=true;commit({...full})}};
+    id('rain-reset-area').onclick=()=>{if(!locked()){end();if(winter)style().randomPosition=false;commit(null)}};
+    if(winter)id('winter-randomPosition').onchange=e=>{
+      if(locked()||!style().area)return;
+      style().randomPosition=e.target.checked;refresh();save();draw();
+    };
     id('rain-shuffle').onclick=()=>{
       if(locked()||!style().area)return;
       style().seed=newSeed();save();draw();
@@ -115,7 +132,7 @@
     overlay.addEventListener('pointerdown',e=>{
       if(!editing||locked()||drag||e.button!==0)return;
       e.preventDefault();overlay.focus({preventScroll:true});
-      const a=style().area,p=point(e),corner=e.target.dataset.corner;
+      const a=box.hidden?null:style().area,p=point(e),corner=e.target.dataset.corner;
       let anchor=p,kind='draw';
       if(a&&corner){
         kind='resize';

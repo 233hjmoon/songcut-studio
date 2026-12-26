@@ -1,0 +1,43 @@
+@font-face{font-family:WinterJP;src:url("rain-fonts/KleeOne-SemiBold.ttf") format("truetype");font-display:swap}
+@font-face{font-family:WinterEN;src:url("rain-fonts/Kalam-Regular.ttf") format("truetype");font-display:swap}
+body:not([data-theme="winter"]) #snow-controls,
+body:not([data-theme="winter"]) .winter-only,
+body[data-theme="winter"] :is(#tool-pendants,#tool-layout,#layout-edit,.visual-controls,.cover-upload,.backdrop-section,.lyric-display-control,.song-extra,label:has(#song-album)){display:none!important}
+body[data-theme="winter"] .tool-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+body[data-theme="winter"] #panel-media .upload-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-theme="winter"] #preview{cursor:default}
+#snow-controls label{display:flex;justify-content:space-between;margin:14px 0 5px}
+#snow-controls input{accent-color:#33618c}
+#snow-controls input[type=range]{width:100%}
+#snow-controls .winter-checks{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#snow-controls .winter-checks label{align-items:center;justify-content:flex-start;gap:8px;cursor:pointer}
+#snow-controls .winter-checks input{width:16px;height:16px;margin:0}
+#snow-controls output,#snow-example{color:#335b7c;font-variant-numeric:tabular-nums}
+#snow-controls .field-note{line-height:1.7;margin:12px 0 0}
+#snow-controls .snow-texture{display:grid;grid-template-columns:1fr 1fr;margin-top:14px;gap:6px}
+#snow-controls .snow-texture button{background:white;color:#304255;border:1px solid #cdd1d5;font:600 14px var(--ui-sans);padding:10px 6px;cursor:pointer;border-radius:4px}
+#snow-controls .snow-texture button[aria-pressed=true]{background:#24405f;border-color:#24405f;color:white}
+#snow-controls .snow-texture button:hover{border-color:#335b7c}
+#snow-controls .winter-ending{margin:13px 0 0;background:#eff5fa;border-radius:5px;padding:12px 13px}
+#snow-controls .winter-ending>label{margin:0;justify-content:flex-start;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+#snow-controls .winter-tick{display:flex;justify-content:flex-start;align-items:center;gap:8px;margin:0;cursor:pointer}
+#snow-controls .winter-tick input{width:16px;height:16px;margin:0;flex-shrink:0}
+#winter-overlay[hidden],#winter-box[hidden],#snow-controls [hidden]{display:none!important}
+#snow-controls .winter-position{margin:14px 0;padding-bottom:14px;border-bottom:1px solid #dfe5ec}
+#snow-controls .winter-position .editor-section-title{margin:16px 0 9px;align-items:baseline}
+#snow-controls .winter-position h4{font-size:14px;margin:0}
+#snow-controls .winter-position .field-note{font-size:12px;line-height:1.55;margin:6px 0 0}
+#winter-size{font:12px var(--ui-mono);color:#395872}
+.winter-position-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#snow-controls .winter-position button{padding:6px 5px;font-size:13px;min-height:34px}
+#winter-random-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:9px}
+#winter-random-row label{font-size:13px}
+#winter-redraw{width:100%;margin-top:8px}
+#winter-edit,#snow-controls .winter-position button[aria-pressed=true]{background:#24405f;border-color:#24405f;color:#fff}
+#winter-edit:hover{background:#335b7c}
+#winter-cover-options{margin-top:10px}
+#winter-video-note.is-missing{color:#ac402d}
+#snow-controls .winter-ending .field-note{margin:6px 0 0;color:#4b647a;line-height:1.55}
+#snow-controls .winter-backdrop{margin-top:14px}
+#winter-bg-status,#winter-missing{overflow-wrap:anywhere}
+#winter-missing{color:#a84230;font-size:13px}

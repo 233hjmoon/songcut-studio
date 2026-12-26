@@ -143,7 +143,7 @@
       if(locked())return;
       expanded=!expanded;
       if(expanded&&!arr().enabled&&arr().shots.length===1){
-        if(!Object.hasOwn(seq.themes,project().theme)){tick(true);note("请先切换到当前七套主题中的一套。");return}
+        if(!Object.hasOwn(seq.themes,project().theme)){tick(true);note("请先在主题菜单中选择支持编排的主题。");return}
         apply(seq.normalize({enabled:true},project().theme));
       }else tick(true);
     };

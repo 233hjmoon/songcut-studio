@@ -36,16 +36,16 @@ body[data-theme="rain"] .rain-actions button{flex:1;padding-inline:6px}
 #rain-size,#rain-shade-value{font:12px var(--ui-mono)}
 #panel-rain-scene .rain-shade-label{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:16px}
 #rain-shade{width:100%;accent-color:var(--accent);margin:6px 0 0}
-#rain-overlay{position:absolute;inset:0;z-index:3;touch-action:none;user-select:none;cursor:crosshair;overflow:hidden;outline:none}
-#rain-overlay>span{position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:5px 12px;background:#132632df;color:#fff;font-size:13px;pointer-events:none;border-radius:3px;white-space:nowrap}
-#rain-box:not([hidden])+span{display:none}
-#rain-box{position:absolute;box-sizing:border-box;border:1.5px solid #fff;box-shadow:0 0 0 1px #1a4059,0 0 0 2400px #0b1a2959;cursor:move}
-#rain-box i{position:absolute;width:24px;height:24px;display:grid;place-items:center}
-#rain-box i::after{content:"";width:10px;height:10px;background:white;border:1px solid #1a4059}
-#rain-box i[data-corner^=n]{top:-11px}
-#rain-box i[data-corner^=s]{bottom:-11px}
-#rain-box i[data-corner$=w]{left:-11px}
-#rain-box i[data-corner$=e]{right:-11px}
-#rain-box i:is([data-corner=nw],[data-corner=se]){cursor:nwse-resize}
-#rain-box i:is([data-corner=ne],[data-corner=sw]){cursor:nesw-resize}
+:is(#rain-overlay,#winter-overlay){position:absolute;inset:0;z-index:3;touch-action:none;user-select:none;cursor:crosshair;overflow:hidden;outline:none}
+:is(#rain-overlay,#winter-overlay)>span{position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:5px 12px;background:#132632df;color:#fff;font-size:13px;pointer-events:none;border-radius:3px;white-space:nowrap}
+:is(#rain-box,#winter-box):not([hidden])+span{display:none}
+:is(#rain-box,#winter-box){position:absolute;box-sizing:border-box;border:1.5px solid #fff;box-shadow:0 0 0 1px #1a4059,0 0 0 2400px #0b1a2959;cursor:move}
+:is(#rain-box,#winter-box) i{position:absolute;width:24px;height:24px;display:grid;place-items:center}
+:is(#rain-box,#winter-box) i::after{content:"";width:10px;height:10px;background:white;border:1px solid #1a4059}
+:is(#rain-box,#winter-box) i[data-corner^=n]{top:-11px}
+:is(#rain-box,#winter-box) i[data-corner^=s]{bottom:-11px}
+:is(#rain-box,#winter-box) i[data-corner$=w]{left:-11px}
+:is(#rain-box,#winter-box) i[data-corner$=e]{right:-11px}
+:is(#rain-box,#winter-box) i:is([data-corner=nw],[data-corner=se]){cursor:nwse-resize}
+:is(#rain-box,#winter-box) i:is([data-corner=ne],[data-corner=sw]){cursor:nesw-resize}
 

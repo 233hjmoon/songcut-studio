@@ -3,6 +3,7 @@
 
   const labels = {
     rainLyric: "雨落成诗 · 可选自定义字体",
+    winterLyric: "冬日来信 · 原文",
     lyric: "歌词原文", translation: "翻译／副歌词", title: "歌曲名", artist: "主播／歌手",
     album: "专辑／出处", footer: "页脚", time: "播放时间", decoration: "装饰标签",
     coverLabel: "默认封面文字", tags: "标签", description: "歌曲简介"
@@ -12,6 +13,7 @@
   const legacy = [...standard, "tags", "description", "decoration"];
   const roles = {
     rain: ["rainLyric"],
+    winter: ["winterLyric","translation"],
     "liubai": ["lyric","translation"],
     "flow-player": standard, "vinyl-player": standard,
     "hydrogen-player": [...standard, "decoration"],
@@ -19,6 +21,7 @@
   };
   const sample = {
     rainLyric: "在雨落下的瞬间",
+    winterLyric: "我把冬天寄给你",
     lyric: "この歌を、あなたに。", translation: "把这首歌送给你。", title: "未命名歌曲",
     artist: "主播名称", album: "歌回切片 / SIDE A", footer: "CREATED LOCALLY",
     time: "00:24 / 03:38", decoration: "VOLUME / LYRIC VIDEO", coverLabel: "COVER ART",
@@ -35,7 +38,8 @@
     return Object.fromEntries(Object.keys(labels).filter(key => input && validId(input[key])).map(key => [key, input[key]]));
   }
   function usedIds(project, theme) {
-    const keys = theme ? rolesFor(theme) : Object.keys(labels);
+    const keys = theme==="winter"&&project.winter?.translation===false?["winterLyric"]:
+      theme ? rolesFor(theme) : Object.keys(labels);
     return [...new Set(keys.map(key => project.fonts?.[key]).filter(validId))];
   }
   function select(project, role, css) {
@@ -150,7 +154,7 @@
         selectFont.value = selected;
         const preview = document.createElement("small");
         preview.className = "font-sample";
-        preview.textContent = (role === "lyric" ? project.lyrics.find(line => line.text)?.text :
+        preview.textContent = (role === "lyric" || role === "winterLyric" ? project.lyrics.find(line => line.text)?.text :
           role === "translation" ? project.lyrics.find(line => line.translation)?.translation : project[role]) || sample[role];
         preview.style.font = select(project, role, '16px "Microsoft YaHei",sans-serif');
         selectFont.addEventListener("change", () => {

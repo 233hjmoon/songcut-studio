@@ -34,7 +34,7 @@ def adapt():
     (dst/'桌面版使用说明.txt').write_text((root/'readme.txt').read_text('utf-8'),encoding='utf-8-sig')
     for js in ('app.js','clip-panel.js','clip-tools-ui.js','concert-desk.js'):
         code=(src/js).read_text('utf8')
-        for word in ('8772 剪辑开发版','8772 开发版','8772 制作台','8772 版'):
+        for word in ('8772 网页版','8772 剪辑开发版','8772 开发版','8772 制作台','8772 版'):
             code=code.replace(word,'桌面版')
         code=code.replace("当前浏览器","当前运行环境").replace("浏览器不支持","运行环境不支持").replace("浏览器存储","桌面版存储")
         if js=='app.js':

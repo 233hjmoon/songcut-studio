@@ -36,6 +36,7 @@
 .seq-part[data-theme=center-record]{--tint:#fae3ce;--shade:#7a4123}
 .seq-part[data-theme=liubai]{--tint:#e8e5d8;--shade:#544d36}
 .seq-part[data-theme=rain]{--tint:#d9e8f5;--shade:#2c5072}
+.seq-part[data-theme=winter]{--tint:#dae8fb;--shade:#28426f}
 .seq-part[data-theme=arcade]{--tint:#30373f;--shade:#fff}
 #seq-panel #seq-track .seq-pin{z-index:2;position:absolute;top:-3px;bottom:-3px;transform:translateX(-50%);touch-action:none;cursor:ew-resize;border:none;width:18px;height:auto;background:linear-gradient(90deg,transparent 7px,#fff 7px,#fff 11px,transparent 11px);padding:0}
 .seq-pin::before{content:"";display:block;width:8px;height:19px;border-radius:2px;margin:auto;background:linear-gradient(to right,var(--ink) 3px,white 3px 5px,var(--ink) 5px);border-block:5px solid var(--ink);box-shadow:0 0 0 1px white}

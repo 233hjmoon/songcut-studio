@@ -9,9 +9,10 @@
   <link rel="stylesheet" href="clip-panel.css?v=wave-edit1">
   <link rel="stylesheet" href="studio-swiss.css?v=liubai1">
   <link rel="stylesheet" href="arcade.css?v=1">
-  <link rel="stylesheet" href="rain.css?v=scene1">
+  <link rel="stylesheet" href="winter.css?v=1">
+  <link rel="stylesheet" href="rain.css?v=scene2">
   <link rel="stylesheet" href="lyric-search.css?v=1">
-  <link rel="stylesheet" href="sequence.css?v=1">
+  <link rel="stylesheet" href="sequence.css?v=2">
   <link rel="stylesheet" href="timing.css?v=1">
   <link rel="stylesheet" href="concert.css?v=mute1">
   <link rel="stylesheet" href="clip-tools.css?v=25">
@@ -48,7 +49,7 @@
   <main id="workspace-studio" class="workspace workbench-view" aria-label="歌切制作">
     <section class="preview-column" aria-label="视频预览">
       <div class="section-heading">
-        <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option><option value="arcade">电玩街机</option></select></label></div>
+        <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option><option value="winter">冬日来信</option><option value="arcade">电玩街机</option></select></label></div>
         <div class="layout-toolbar studio-preview-tools">
           <button id="seq-toggle" class="button ghost" type="button" aria-expanded="false" aria-controls="seq-panel"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18M3 8h5v12H3zM11 8h10v12H11z"/></svg><span>主题编排</span></button>
           <button id="export-png" class="button ghost" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5M16 8h.1"/></svg>导出 PNG</button>
@@ -58,6 +59,9 @@
       <div class="canvas-frame"><div class="canvas-stage"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas><div class="rain-only" id="rain-overlay" tabindex="0" role="group" aria-label="拖动框选歌词区域，方向键微调，回车完成，Esc 取消" hidden>
           <div id="rain-box" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
           <span>拖动框选歌词区域</span>
+        </div><div class="winter-only" id="winter-overlay" tabindex="0" role="group" aria-label="拖动框选歌词区域，方向键微调，回车完成，Esc 取消" hidden>
+          <div id="winter-box" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
+          <span>拖动框选歌词和译文区域</span>
         </div><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg><svg id="pendant-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="挂件拖动区域"></svg></div></div>
       <div class="transport">
         <button id="prev-line" type="button" title="上一句" aria-label="上一句"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
@@ -140,6 +144,64 @@
           </div>
           <p id="visual-help" class="field-note">导入视频或封面后，可在预览中的画面上拖动，并用滑杆或鼠标滚轮缩放。</p>
         </div>
+      </section>
+      <section id="snow-controls" class="editor-section">
+        <div class="editor-section-title"><h3 id="snow-heading">冬日来信</h3><small id="snow-example" hidden>示例循环中</small></div>
+        <div class="winter-only winter-position">
+          <label class="winter-tick"><input id="winter-useVideo" type="checkbox">用导入的视频作背景</label>
+          <p id="winter-video-note" class="field-note"></p>
+          <div class="editor-section-title"><h4>歌词出现区域</h4><small id="winter-size">默认位置</small></div>
+          <div class="winter-position-actions">
+            <button id="winter-edit" type="button" class="button" aria-pressed="false" aria-controls="winter-overlay">框选区域</button>
+            <button id="winter-all" type="button" class="button ghost" aria-pressed="false">全画布随机</button>
+            <button id="winter-reset-area" class="button ghost" type="button">恢复默认</button>
+          </div>
+          <div id="winter-random-row" hidden>
+            <label class="winter-tick"><input id="winter-randomPosition" type="checkbox">每句在框内随机出现</label>
+            <button id="winter-shuffle" class="button ghost" type="button">换一组位置</button>
+          </div>
+          <button id="winter-redraw" type="button" class="button ghost" hidden>重新框选</button>
+          <p id="winter-position-note" class="field-note" aria-live="polite"></p>
+        </div>
+        <div class="snow-texture" role="group" aria-label="歌词质感">
+          <button type="button" data-snow-texture="packed" aria-pressed="true">雪人积雪</button>
+          <button type="button" data-snow-texture="frost" aria-pressed="false">手写薄霜</button>
+        </div>
+        <label for="snow-density">降雪量<output id="snow-density-value" for="snow-density"></output></label>
+        <input type="range" id="snow-density" min="25" max="180" step="5" value="100">
+        <label for="snow-gather">凝结时长<output id="snow-gather-value" for="snow-gather"></output></label>
+        <input type="range" id="snow-gather" min="0.6" max="3" step="0.1" value="2">
+        <div class="winter-only">
+          <div class="winter-ending">
+            <label for="winter-showSnow" class="winter-tick"><input type="checkbox" id="winter-showSnow" aria-controls="winter-cover-options" checked>显示积雪</label>
+            <div id="winter-cover-options">
+            <label for="winter-fullCover" class="winter-tick"><input type="checkbox" id="winter-fullCover" aria-controls="winter-limit-panel" aria-describedby="winter-cover-note" checked>片尾积雪铺满全屏</label>
+            <div id="winter-limit-panel" hidden>
+              <label for="winter-snowLimit">积雪高度上限<output id="winter-snowLimit-value" for="winter-snowLimit">15%</output></label>
+              <input type="range" id="winter-snowLimit" min="5" max="20" step="1" value="15">
+            </div>
+            </div>
+            <p class="field-note" id="winter-cover-note"></p>
+          </div>
+          <label for="winter-frost">窗霜量<output id="winter-frost-value" for="winter-frost"></output></label>
+          <input type="range" id="winter-frost" min="0" max="100" step="1" value="70">
+          <div class="winter-checks">
+            <label id="winter-postman-row"><input type="checkbox" id="winter-postman">雪人邮差</label>
+            <label><input type="checkbox" id="winter-translation" checked>显示译文</label>
+          </div>
+          <div id="winter-external">
+          <input id="winter-bg-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.mp4,.webm,.mov,.m4v" hidden>
+          <div class="winter-checks winter-backdrop">
+            <button id="winter-bg-choose" class="button" type="button">选择窗景</button>
+            <button id="winter-bg-clear" class="button ghost" type="button">恢复湖景</button>
+          </div>
+          <p class="field-note" id="winter-bg-status" role="status"></p>
+          <div id="winter-missing" role="status" hidden></div>
+          </div>
+          <label for="winter-shade">窗景压暗<output id="winter-shade-value" for="winter-shade">0%</output></label>
+          <input id="winter-shade" type="range" min="0" max="80" step="1" value="0">
+        </div>
+        <p class="field-note">导入歌词后，雪花会提前飘向笔画，按时间凝成原文。短句会自动加快。</p>
       </section>
       <section id="arcade-controls" class="editor-section">
         <div class="editor-section-title"><h3>电玩玩法</h3><small>1 BIT / 640 × 360</small></div>
@@ -753,7 +815,7 @@
   <script src="pendants.js?v=liubai1"></script>
   <script src="pendant-storage.js?v=1"></script>
   <script src="pendant-manager.js?v=seq1"></script>
-  <script src="studio-fonts.js?v=rain1"></script>
+  <script src="studio-fonts.js?v=winter1"></script>
   <script src="clip-waveform.js?v=25"></script>
   <script src="clip-range-drag.js?v=4"></script>
   <script src="clip-audio-segments.js"></script>
@@ -766,14 +828,20 @@
   <script src="concert-desk.js?v=25"></script>
   <script src="clip-panel.js?v=25"></script>
   <script src="liubai.js?v=timing1"></script>
-  <script src="rain-scene.js?v=scene1"></script>
-  <script src="rain-background.js?v=seq1"></script>
+  <script src="rain-scene.js?v=scene2"></script>
+  <script src="rain-background.js?v=winter4"></script>
   <script src="rain-theme.js?v=timing1"></script>
   <script src="arcade-engine.js?v=timing1"></script>
-  <script src="theme-sequence.js?v=1"></script>
-  <script src="sequence-editor.js?v=1"></script>
+  <script src="winter-glyph.js?v=1"></script>
+  <script src="winter-scene.js?v=4"></script>
+  <script src="winter-drifts.js?v=4"></script>
+  <script src="winter-type.js?v=6"></script>
+  <script src="winter-window.js?v=6"></script>
+  <script src="winter-theme.js?v=6"></script>
+  <script src="theme-sequence.js?v=winter1"></script>
+  <script src="sequence-editor.js?v=2"></script>
   <script src="rain-export.js?v=seq1"></script>
   <script src="lyric-search.js?v=1"></script>
-  <script src="app.js?v=import1"></script>
+  <script src="app.js?v=winter8"></script>
 </body>
 </html>

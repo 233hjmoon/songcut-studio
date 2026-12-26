@@ -3,7 +3,7 @@
   "use strict";
   const themes = {
     "flow-player":"流光播放器","vinyl-player":"黑胶歌词","hydrogen-player":"氢音播放器",
-    "center-record":"居中唱片",liubai:"留白",rain:"雨落成诗",arcade:"电玩街机"
+    "center-record":"居中唱片",liubai:"留白",rain:"雨落成诗",winter:"冬日来信",arcade:"电玩街机"
   };
   const transitions={cut:"直接切换",fade:"交叉淡化",pixel:"像素溶解",flash:"闪白",blur:"模糊过渡"};
   const minGap=.2, maxShots=256;

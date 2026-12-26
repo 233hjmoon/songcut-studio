@@ -1,17 +1,28 @@
-# 歌切制作台 RC4 · 录播剪辑 2.5
+# 歌切制作台 RC5 · 冬日来信
 
 ## 选一个版本下载
 
-两个版本都在 Windows 10 / 11 x64 本机运行，完整解压后使用。都包含 Python、Pillow、FFmpeg、FFprobe 和雨落成诗字体。只需下载其中一个。
+两个版本都在 Windows 10 / 11 x64 本机运行，完整解压后使用。都包含 Python、Pillow、FFmpeg、FFprobe 和主题字体。只需下载其中一个。
 
 | 版本 | 适合谁 | 解压后双击 |
 | --- | --- | --- |
-| [Windows 桌面版](https://github.com/233hjmoon/songcut-studio/releases/download/v2026.12.20-rc.4/Songcut-Studio-2.5-Desktop-Windows-x64.zip) | 想直接打开独立窗口 | **歌切制作台.exe** |
-| [本地网页版](https://github.com/233hjmoon/songcut-studio/releases/download/v2026.12.20-rc.4/Songcut-Studio-2.5-Web-Windows-x64.zip) | 习惯使用 Chrome 或 Edge | **启动网页版.bat** |
+| [Windows 桌面版](https://github.com/233hjmoon/songcut-studio/releases/download/v2026.12.26-rc.5/Songcut-Studio-2.5-Desktop-Windows-x64.zip) | 想直接打开独立窗口 | **歌切制作台.exe** |
+| [本地网页版](https://github.com/233hjmoon/songcut-studio/releases/download/v2026.12.26-rc.5/Songcut-Studio-2.5-Web-Windows-x64.zip) | 习惯使用 Chrome 或 Edge | **启动网页版.bat** |
 
 桌面版依赖系统的 .NET Framework 4.8 和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。请保留 EXE 旁边的 DLL 和 app 文件夹。桌面版目前未签名。
 
 网页版会打开 http://localhost:8772/ 。用完请点击右上角的关闭按钮或运行「关闭网页版.bat」。GitHub 自动生成的 Source code 文件提供源码，不含便携运行环境。
+
+## 新主题「冬日来信」
+
+在「歌切制作」的主题菜单中选择「冬日来信」。导入直播录播后，在「素材」勾选「用导入的视频作背景」，点击「框选区域」，就能把歌词放到主播和聊天栏之间的空白处。
+
+- **雪花凝成歌词**　可选雪人积雪或手写薄霜两种质感。原文支持中文、英文、日文和混排，也可搭配译文。
+- **自由框选**　拖动、缩放或用方向键微调。歌词和译文默认在框内居中，也可以让每句在框内随机出现。范围和落点随项目保存。
+- **三种积雪效果**　关闭积雪、只在底部积雪，或让雪在片尾铺满全屏。底部积雪的高度上限可在画面高度的 5% 到 20% 之间调整。
+- **片尾署名**　保留背景时，歌名和翻唱者显示在歌词框内。铺满全屏时，署名显示在雪面中央。
+
+[冬日来信使用说明](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.26-rc.5/冬日来信.md) · [主题编排](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.26-rc.5/主题编排.md)
 
 ## 录播剪辑 2.5
 
@@ -23,7 +34,7 @@
 
 先在旧版保存工程并保留原始素材，再解压到新目录。桌面版和网页版独立保存本机草稿，切换时请导入对应的项目 JSON 或剪辑工程，并按提示重新选择素材。使用同一端口的旧网页版需先退出。
 
-[录播剪辑与批量切片](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.20-rc.4/录播剪辑2.0.md) · [歌词对轴](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.20-rc.4/歌词对轴.md) · [主题编排](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.20-rc.4/主题编排.md)
+[录播剪辑与批量切片](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.26-rc.5/录播剪辑2.0.md) · [歌词对轴](https://github.com/233hjmoon/songcut-studio/blob/v2026.12.26-rc.5/歌词对轴.md)
 
 ## 从源码运行
 
