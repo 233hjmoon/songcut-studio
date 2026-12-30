@@ -58,13 +58,13 @@ window.RainBackground=(()=>{
   }
   function create({style,active,draw,save,locked,report,getTime,playing,theme="rain"}){
     const id=s=>document.getElementById(s.replace(/^rain-/,theme+"-"));
-    const winter=theme==="winter";
+    const windowScene=theme==="winter"||theme==="mist",view=theme==="mist"?"夜景":"湖景";
     let asset=null,controller=null,lastSeek=-Infinity,cached=null,cachedAt=-1,priming=false;
     const input=id('rain-bg-input'),label=id('rain-bg-status'),clear=id('rain-bg-clear');
     const tint=id('rain-shade');
     function issue(){
       if(controller)return '背景正在载入，请稍候。';
-      if(style().backgroundName&&!asset)return winter?'请在「素材」重新选择窗外视频或恢复湖景。':'请在「画面」重新选择背景文件或恢复伞面。';
+      if(style().backgroundName&&!asset)return windowScene?'请在「素材」重新选择窗外视频或恢复'+view+'。':'请在「画面」重新选择背景文件或恢复伞面。';
       if(asset?.video?.error)return '背景视频解码失败，请重新选择文件。';
       return '';
     }
@@ -72,15 +72,15 @@ window.RainBackground=(()=>{
       const bg=style();
       label.textContent=controller?'正在载入背景…':asset?
         bg.backgroundName+(asset.video?' · 静音循环':' · 随项目保存'):
-        bg.backgroundName?'请重新选择 '+bg.backgroundName:winter?'当前使用内置湖景':'当前使用内置伞面';
+        bg.backgroundName?'请重新选择 '+bg.backgroundName:windowScene?'当前使用内置'+view:'当前使用内置伞面';
       label.classList.toggle('is-missing',!!bg.backgroundName&&!asset&&!controller);
       clear.disabled=!bg.backgroundName&&!controller;
-      id('rain-bg-choose').textContent=winter?(asset?'更换窗景':'选择窗景'):asset?'更换背景':'选择背景';
+      id('rain-bg-choose').textContent=windowScene?(asset?'更换窗景':'选择窗景'):asset?'更换背景':'选择背景';
       tint.value=bg.shade;
       id('rain-shade-value').textContent=bg.shade+'%';
       const warning=id('rain-missing');
       warning.hidden=!bg.backgroundName||!!asset||!!controller;
-      warning.textContent=warning.hidden?'':(winter?'窗景未载入，请重新选择 ':'背景未载入。请在「画面」重新选择 ')+bg.backgroundName+'。';
+      warning.textContent=warning.hidden?'':(windowScene?'窗景未载入，请重新选择 ':'背景未载入。请在「画面」重新选择 ')+bg.backgroundName+'。';
     }
     function release(){
       if(asset?.video){
@@ -204,7 +204,7 @@ window.RainBackground=(()=>{
     clear.onclick=()=>{
       if(locked())return;
       reset();Object.assign(style(),{backgroundName:'',image:'',shade:0});
-      report(winter?'已恢复内置湖景。':'已恢复内置伞面。');
+      report(windowScene?'已恢复内置'+view+'。':'已恢复内置伞面。');
       refresh();save();draw();
     };
     tint.oninput=()=>{

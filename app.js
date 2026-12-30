@@ -92,6 +92,7 @@
       layouts: layout.normalizeLayouts(),
       rain: RainStudio.normalize(),
       winter: WinterStudio.normalize(),
+      mist: MistStudio.normalize(),
       arcade: ArcadeStudio.normalize(),
       liubai: Liubai.normalize(),
       pendants: {},
@@ -129,6 +130,7 @@
     if (value.theme == null) base.theme = "paper";
     base.rain=RainStudio.normalize(value.rain);
     base.winter=WinterStudio.normalize(value.winter);
+    base.mist=MistStudio.normalize(value.mist);
     base.arcade=ArcadeStudio.normalize(value.arcade);
     base.rain.estimated=value.rain?.estimated===true;
     base.rain.pending=typeof value.rain?.pending==="string"?value.rain.pending.slice(0,18000):"";
@@ -308,6 +310,70 @@
   const rainArea=RainScene.attachArea(rainHooks);
   const rainBackground=RainBackground.create({...rainHooks,active:()=>visibleTheme("rain")});
   const arcadeOn=()=>project.theme==="arcade";
+  const mistOn=()=>project.theme==="mist";
+  const mistDemo=()=>mistOn()&&!arranged()&&!project.lyrics.length&&!mediaFile&&!exportState;
+  const mistLines=[{time:.55,text:"晚风有回音"},{time:4.5,text:"起风了"},{time:5.52,text:"云开了"},
+    {time:6.47,text:"你回头"},{time:7.54,text:"我挥手"},{time:10.93,text:"街灯亮了"}];
+  const mistDuration=15.2;
+  let mistEpoch=0,mistLast=0;
+  const mistClock=()=>mistDemo()?((performance.now()-mistEpoch)/1000)%mistDuration:currentTime;
+  const mistHooks={...rainHooks,theme:"mist",style:()=>project.mist};
+  const mistArea=RainScene.attachArea(mistHooks);
+  const mistBackground=RainBackground.create({...mistHooks,
+    active:()=>!project.mist.useVideo&&visibleTheme("mist")&&!byId("workspace-studio").hidden,
+    getTime:mistClock,playing:()=>mistDemo()||rainHooks.playing()});
+  function warmMist(){
+    if(!MistStudio.ready())MistStudio.load().then(()=>{
+      if(mistOn())mistEpoch=performance.now();
+      if(visibleTheme("mist"))drawPreview();
+    }).catch(err=>status("雾窗载入失败，"+err.message,true));
+  }
+  const mistSliders={strength:"strength",speed:"speed",size:"zoom"};
+  const mistChecks=["useVideo","whole","translation"];
+  function mistVideoState(){
+    const active=project.mist.useVideo,hasVideo=mediaKind==="video";
+    const note=byId("mist-video-note");
+    byId("mist-external").hidden=active;
+    note.classList.toggle("is-missing",active&&!hasVideo);
+    note.textContent=active?(hasVideo?"使用这段视频的画面和声音。":"请在上方导入视频，画面和声音将同步使用。"):
+      "导入的视频只取声音。窗景可另选图片或视频。";
+  }
+  function mistEditor(){
+    const style=project.mist;
+    for(const key of mistChecks)byId("mist-"+key).checked=style[key];
+    for(const [key,id] of Object.entries(mistSliders)){
+      byId("mist-"+id).value=style[key];
+      byId("mist-"+id+"-value").textContent=key==="speed"?style[key].toFixed(2)+"×":style[key]+"%";
+    }
+    byId("mist-direction").value=String(style.direction);
+    byId("mist-reshuffle").disabled=style.direction!==-1;
+    mistVideoState();mistArea.refresh();mistBackground.refresh();
+  }
+  function changeMist(key,value){
+    if(exportState||!mistOn())return;
+    project.mist[key]=value;
+    if(mistDemo()&&["direction","seed"].includes(key))mistEpoch=performance.now()-550;
+    mistEditor();saveDraft();drawPreview();
+  }
+  for(const key of mistChecks)byId("mist-"+key).onchange=e=>changeMist(key,e.target.checked);
+  for(const [key,id] of Object.entries(mistSliders))byId("mist-"+id).oninput=e=>changeMist(key,e.target.valueAsNumber);
+  byId("mist-direction").onchange=e=>changeMist("direction",Number(e.target.value));
+  byId("mist-reshuffle").onclick=()=>changeMist("seed",crypto.getRandomValues(new Uint32Array(1))[0]);
+  byId("mist-save-layer").onclick=async()=>{
+    if(!mistOn()||exportState||!MistStudio.ready())return;
+    const t=mistClock(),demo=mistDemo();
+    const picture=document.createElement("canvas");
+    picture.width=1920;picture.height=1080;
+    try{
+      MistStudio.render(picture.getContext("2d"),t,project,demo?mistLines:sortedLyrics(),parseTime,
+        demo?mistDuration:songLength(),null,true);
+      const blob=await new Promise(resolve=>picture.toBlob(resolve,"image/png"));
+      if(!blob)throw Error("未能读取雾层。");
+      downloadBlob(blob,fileStem()+"-雾窗-"+formatTime(t,true).replace(/:/g,"-")+".png");
+      status("已保存透明雾层。");
+    }catch(e){status("雾层导出失败，"+e.message,true)}
+  };
+
   const winterDemoLines=[
     {time:1.69,text:"雪落在你的名字里"},
     {time:8.62,text:"窗上开出一小片森林"},
@@ -316,7 +382,7 @@
   const winterDuration=25;
   let winterPreview=null;
   const winterOn=()=>project.theme==="winter";
-  const canvasTheme=theme=>theme==="rain"||theme==="arcade"||theme==="winter";
+  const canvasTheme=theme=>theme==="rain"||theme==="arcade"||theme==="winter"||theme==="mist";
   const canvasOnly=()=>canvasTheme(project.theme);
   const winterDemo=()=>winterOn()&&!arranged()&&!project.lyrics.length&&!mediaFile&&!exportState;
   let winterEpoch=0,winterLast=0;
@@ -422,7 +488,7 @@
   }
   function rainThemeChanged(following){
     rainArea.end();
-    winterArea.end();
+    winterArea.end();mistArea.end();
     if(!rainOn()&&byId("tool-rain-scene").getAttribute("aria-pressed")==="true")byId("tool-media").click();
     if(rainOn()){rainArea.refresh();rainBackground.refresh()}
     if(!arranged()&&!canvasOnly()&&!hasWordCues()&&el["export-mode"].value==="video-direct"&&!videoIsSelected())
@@ -483,7 +549,7 @@
     };
   }
   async function canvasDirect(fps,duration,batch=null) {
-    const name=arranged()?"主题编排":winterOn()?sequence.themes[project.theme]:hasWordCues()?"逐字歌词":arcadeOn()?"电玩街机":"雨落成诗";
+    const name=arranged()?"主题编排":(winterOn()||mistOn())?sequence.themes[project.theme]:hasWordCues()?"逐字歌词":arcadeOn()?"电玩街机":"雨落成诗";
     const state={mode:"record",offline:true,controller:new AbortController(),jobId:"",cancelled:false};
     if(batch)state.controller=batch.controller;
     const signal=state.controller.signal,api="/api/recordings";
@@ -501,7 +567,7 @@
       state.jobId=created.id;
       const path=api+"/"+state.jobId;
       status("正在送入原始音轨……");await post(path+"/media",mediaFile);
-      const pipeline=batch||arranged()||hasWordCues()||winterOn()?sequenceReader(signal):null;
+      const pipeline=batch||arranged()||hasWordCues()||winterOn()||mistOn()?sequenceReader(signal):null;
       let total;
       try{
         total=await window.encodeRain({project,background:!pipeline&&rainOn()?rainBackground:null,
@@ -564,6 +630,11 @@
       winterEpoch=performance.now();
       winterEditor();warmWinter();
     }else if(!arranged())winterPreview=null;
+    if(mistOn()){
+      if(!following)byId("tool-media").click();
+      mistEpoch=performance.now();
+      mistEditor();warmMist();
+    }
     rainThemeChanged(following);
     const picker = el["theme-select"];
     picker.querySelectorAll('[data-legacy-theme]').forEach(option => option.remove());
@@ -1243,6 +1314,7 @@
     if(!arranged())return;
     const names=usedThemes();
     if(names.has("winter"))warmWinter();
+    if(names.has("mist"))warmMist();
     if(names.has("rain")&&!RainStudio.ready())
       RainStudio.load().then(drawPreview).catch(err=>status(err.message,true));
     if(names.has("liubai")&&!project.coverData)Liubai.readyArt().catch(()=>{});
@@ -1250,6 +1322,15 @@
   }
 
   async function prepareSequence(themes,record=false,png=false){
+    if(themes.has("mist")){
+      if(!project.lyrics.some(l=>l.text.trim()&&parseTime(l.time)<songLength()))
+        throw Error("雾窗需要至少一句时长范围内的原文。");
+      await MistStudio.load();
+      if(project.mist.useVideo){
+        if(mediaKind!=="video"||!mediaURL||!video.videoWidth)
+          throw Error("雾窗 · 请导入视频，或取消「用导入的视频作背景」。");
+      }else if(mistBackground.issue())throw Error("雾窗 · "+mistBackground.issue());
+    }
     if(themes.has("winter")){
       if(!project.lyrics.some(l=>l.text.trim()&&parseTime(l.time)<songLength()))
         throw Error("冬日来信需要至少一句时长范围内的原文。");
@@ -1295,6 +1376,7 @@
     async function read(key,url,t){
       if(!decoders.has(key)){
         const reader=key==="rain"?await rainBackground.reader(signal):
+          key==="mist"?await mistBackground.reader(signal):
           key==="winter"?await winterBackground.reader(signal):await RainBackground.videoReader(url,signal);
         decoders.set(key,reader);
       }
@@ -1307,9 +1389,12 @@
       if(names.has("rain"))frames.rain=await read("rain",null,t);
       if(names.has("winter")&&!project.winter.useVideo&&project.winter.backgroundName)
         frames.winter=await read("winter",null,t);
+      if(names.has("mist")&&!project.mist.useVideo&&project.mist.backgroundName)
+        frames.mist=await read("mist",null,t);
       if(names.has("flow-player")&&flowBackgroundFile)frames.flow=await read("flow",flowBackgroundURL,t);
       if(names.has("vinyl-player")&&vinylMotionFile)frames.vinyl=await read("vinyl",vinylMotionURL,t);
       if((names.has("winter")&&project.winter.useVideo)||
+         (names.has("mist")&&project.mist.useVideo)||
          ([...names].some(t=>!canvasTheme(t))&&mediaKind==="video"&&project.visualSource==="video"))
         frames.video=await read("video",mediaURL,t);
       if(!png)for(const theme of names){
@@ -1345,7 +1430,7 @@
 
 
   async function exportPng() {
-    if(arranged()||winterOn())return sequencePng();
+    if(arranged()||winterOn()||mistOn())return sequencePng();
     if(rainOn()&&rainBackground.issue())return status(rainBackground.issue(),true);
     if(rainOn()&&(!RainStudio.ready()||!hasRainWords()))return status("请先导入歌词，等待伞面和字体加载完成。",true);
     if(rainOn()&&project.rain.backgroundName){
@@ -1384,7 +1469,7 @@
   }
 
   function lockExportControls() {
-    winterArea.end();
+    winterArea.end();mistArea.end();
     if (videoDrag) {
       videoDrag = null;
       canvas.classList.remove("is-panning");
@@ -1444,6 +1529,12 @@
       if((arranged()?usedThemes().has("rain"):rainOn())&&project.rain.backgroundName){
         currentTime=0;
         await rainBackground.rewind(state.controller.signal);
+        state.controller.signal.throwIfAborted();
+        drawPreview();
+      }
+      if(usedThemes().has("mist")&&!project.mist.useVideo&&project.mist.backgroundName){
+        currentTime=0;
+        await mistBackground.rewind(state.controller.signal);
         state.controller.signal.throwIfAborted();
         drawPreview();
       }
@@ -1616,7 +1707,7 @@
   async function exportVideo() {
     if (exportState) return;
     sequenceUi?.endTest();
-    if(arranged()||hasWordCues()||winterOn()){
+    if(arranged()||hasWordCues()||winterOn()||mistOn()){
       if(hasWordCues()){
         const lines=sortedLyrics();
         const clash=lines.findIndex((row,i)=>row.wordMs&&parseTime(row.time)+timing.last(row)/1000>=(lines[i+1]?parseTime(lines[i+1].time):mediaEl?.duration));
@@ -1841,11 +1932,12 @@
     layoutUi?.refresh();
     const customized = Object.values(project.layouts?.[project.theme] || {}).some(t => t.x || t.y || t.scale !== 1 || !t.visible);
     const directOption = el["export-mode"].querySelector('option[value="video-direct"]');
-    const modeLabel=arranged()?"编排合成 60 帧":winterOn()?"冬日合成 60 帧":hasWordCues()?"逐字合成 60 帧":arcadeOn()?"电玩合成 60 帧":rainOn()?"雨落合成 60 帧":"视频直合 60 帧";
+    const modeLabel=arranged()?"编排合成 60 帧":winterOn()?"冬日合成 60 帧":mistOn()?"雾窗合成 60 帧":hasWordCues()?"逐字合成 60 帧":arcadeOn()?"电玩合成 60 帧":rainOn()?"雨落合成 60 帧":"视频直合 60 帧";
     if(directOption.textContent!==modeLabel)directOption.textContent=modeLabel;
     document.getElementById("layout-export-note").classList.toggle("hidden", !customized||arranged());
     if(arranged()&&visibleTheme("rain"))rainBackground.sync();
     byId("snow-example").hidden=!winterDemo();
+    byId("mist-example").hidden=!mistDemo();
     renderComposition(ctx,currentTime);
   }
 
@@ -2339,6 +2431,16 @@
     const H = canvas.height;
     const palette = themeColors();
     // During a transition each layer has its own theme, independent of the editor.
+    if(project.theme==="mist"){
+      const demo=!frames&&mistDemo();
+      const source=project.mist.useVideo?
+        (frames?frames.video:mediaKind==="video"&&video.readyState>=2?video:null):
+        (frames?frames.mist:mistBackground.preview());
+      MistStudio.render(ctx,demo?mistClock():currentTime,project,demo?mistLines:sortedLyrics(),
+        parseTime,demo?mistDuration:songLength(),source);
+      if(!frames)byId("mist-compat").hidden=!MistStudio.software();
+      return;
+    }
     if(project.theme==="winter"){
       winterPreview ||= WinterStudio.create();
       const demo=!frames&&winterDemo();
@@ -2526,6 +2628,10 @@
     if(!exportState?.offline)pendantUi?.sync(arranged()?sequenceState(mediaEl?.currentTime??currentTime):null);
     syncFlowBackground(); syncVinylMotion();
     winterBackground.sync();
+    mistBackground.sync();
+    if(mistDemo()&&MistStudio.ready()&&!byId("workspace-studio").hidden&&performance.now()-mistLast>=31){
+      mistLast=performance.now();drawPreview();
+    }
     if(winterDemo()&&WinterStudio.ready()&&!byId("workspace-studio").hidden&&performance.now()-winterLast>=31){
       winterLast=performance.now();drawPreview();
     }
@@ -2592,7 +2698,7 @@
     const pressed = button => button.getAttribute("aria-pressed") === "true";
     function selectTool(tab) {
       if(tab.id!=="tool-rain-scene"&&!tab.disabled)rainArea.end();
-      if(tab.id!=="tool-media"&&!tab.disabled)winterArea.end();
+      if(tab.id!=="tool-media"&&!tab.disabled){winterArea.end();mistArea.end()}
       if (tab.disabled || pressed(tab)) return;
       for (const button of tabs) {
         button.setAttribute("aria-pressed", String(button === tab));
@@ -2698,6 +2804,7 @@
       mediaKind = kind;
       mediaFile = file;
       if(project.theme==="winter")winterVideoState();
+      if(project.theme==="mist")mistVideoState();
       if (replacingMedia) project.videoTransform = { x: 0, y: 0, scale: 1 };
       if (mediaKind === "audio" || replacingMedia || !project.coverData) {
         project.visualSource = mediaKind === "video" ? "video" : "cover";
@@ -2757,7 +2864,7 @@
     timingTab.onclick=()=>showWorkbench("timing");
     function showWorkbench(next, resetScroll = false) {
       if (view === next || exportState) return;
-      if(next!=="studio")winterArea.end();
+      if(next!=="studio"){winterArea.end();mistArea.end()}
       if(next==="clip"&&linked&&(view==="studio"||view==="timing")){
         clipPanel.desk.capture(linked,project);
       }
@@ -2791,7 +2898,7 @@
 
     function setConcertProject(next) {
       clearFlowBackground();clearVinylMotion();project=next;
-      sequenceUi.reset();warmSequence();rainBackground.restore();winterBackground.restore();
+      sequenceUi.reset();warmSequence();rainBackground.restore();winterBackground.restore();mistBackground.restore();
       pendantUi.clearCache();pendantUi.refresh();
       flowBackgroundStatus();vinylMotionStatus();loadCoverData(project.coverData);
       loadVinylBackgroundData(project.vinylBackgroundData);
@@ -2821,7 +2928,8 @@
       try{
         importMedia(file,"video");setConcertProject(next);
         const themes=usedThemes();
-        if((themes.has("flow-player")&&next.flowBackgroundName)||(themes.has("vinyl-player")&&next.vinylMotionName)||(themes.has("rain")&&next.rain.backgroundName)||(themes.has("winter")&&!next.winter.useVideo&&next.winter.backgroundName))
+        if((themes.has("flow-player")&&next.flowBackgroundName)||(themes.has("vinyl-player")&&next.vinylMotionName)||(themes.has("rain")&&next.rain.backgroundName)||(themes.has("winter")&&!next.winter.useVideo&&next.winter.backgroundName)||
+           (themes.has("mist")&&!next.mist.useVideo&&next.mist.backgroundName))
           throw Error("此曲有外部动态背景，请在制作台单独导出");
         const until=async test=>{
           for(let i=0;i<300;i++){
@@ -3197,7 +3305,7 @@
           sequenceUi.reset();
           warmSequence();
           rainBackground.restore();
-          winterBackground.restore();
+          winterBackground.restore();mistBackground.restore();
           pendantUi?.clearCache(); pendantUi?.refresh();
           flowBackgroundStatus(); vinylMotionStatus();
           loadCoverData(project.coverData);
@@ -3337,7 +3445,7 @@
   sequenceUi.reset();
   warmSequence();
   rainBackground.restore();
-  winterBackground.restore();
+  winterBackground.restore();mistBackground.restore();
   bindFileDrops();
   loadCoverData(project.coverData);
   loadVinylBackgroundData(project.vinylBackgroundData);

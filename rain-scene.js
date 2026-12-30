@@ -68,7 +68,7 @@
     function show(a){
       box.hidden=!a;
       if(a)Object.assign(box.style,{left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'});
-      id('rain-size').textContent=a?Math.round(a.w*1920)+' × '+Math.round(a.h*1080):winter?'默认位置':'原版落点';
+      id('rain-size').textContent=a?Math.round(a.w*1920)+' × '+Math.round(a.h*1080):(winter||theme==='mist')?'默认位置':'原版落点';
     }
     function refresh(){
       const a=style().area;
@@ -78,6 +78,12 @@
       overlay.hidden=!editing;
       id('rain-redraw').hidden=!editing;
       id('rain-reset-area').disabled=!a&&!editing;
+      if(theme==='mist'){
+        id('rain-position-note').textContent=editing?
+          '在预览上拖框，拉四角缩放。方向键微调，回车完成，Esc 取消。':
+          a?'歌词和译文在框内居中，擦雾范围随框宽自动缩小。':'拖框指定歌词位置，避开主播和聊天栏。';
+        return;
+      }
       const randomized=!winter||style().randomPosition;
       id('rain-shuffle').disabled=!a||!randomized;
       id('rain-all').setAttribute('aria-pressed',String(randomized&&a?.w===1&&a?.h===1));
@@ -115,13 +121,13 @@
       overlay.scrollIntoView({block:'nearest'});
     };
     id('rain-redraw').onclick=()=>{if(editing&&!locked()){drag=null;show(null);overlay.focus()}};
-    id('rain-all').onclick=()=>{if(!locked()){end();if(winter)style().randomPosition=true;commit({...full})}};
+    if(theme!=='mist')id('rain-all').onclick=()=>{if(!locked()){end();if(winter)style().randomPosition=true;commit({...full})}};
     id('rain-reset-area').onclick=()=>{if(!locked()){end();if(winter)style().randomPosition=false;commit(null)}};
     if(winter)id('winter-randomPosition').onchange=e=>{
       if(locked()||!style().area)return;
       style().randomPosition=e.target.checked;refresh();save();draw();
     };
-    id('rain-shuffle').onclick=()=>{
+    if(theme!=='mist')id('rain-shuffle').onclick=()=>{
       if(locked()||!style().area)return;
       style().seed=newSeed();save();draw();
     };

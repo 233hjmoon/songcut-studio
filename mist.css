@@ -1,0 +1,22 @@
+body:not([data-theme="mist"]) :is(#mist-controls,#mist-overlay),
+body[data-theme="mist"] :is(#tool-pendants,#tool-layout,#layout-edit,.visual-controls,.cover-upload,.backdrop-section,.lyric-display-control,.song-extra,label:has(#song-album)){display:none!important}
+body[data-theme="mist"] .tool-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+body[data-theme="mist"] #panel-media .upload-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-theme="mist"] #preview{cursor:default}
+#mist-overlay[hidden],#mist-box[hidden],#mist-controls [hidden]{display:none!important}
+#mist-controls label{display:flex;justify-content:space-between;margin:12px 0 4px}
+#mist-controls input{accent-color:#255d72}
+#mist-controls input[type=range]{width:100%}
+#mist-controls .mist-tick{justify-content:flex-start;align-items:center;gap:8px;cursor:pointer;margin:10px 0 0}
+#mist-controls .mist-tick input{width:16px;height:16px;margin:0}
+#mist-controls .mist-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+#mist-controls .field-note{font-size:12px;line-height:1.6;margin:6px 0 0;overflow-wrap:anywhere}
+#mist-controls :is(button,select){font-size:13px;min-height:34px;padding:6px 8px}
+#mist-controls .editor-section-title:has(h4){align-items:baseline;border-top:1px solid #dfe5eb;margin:13px 0 6px;padding-top:13px}
+#mist-controls h4{margin:0;font-size:14px}
+#mist-controls output,#mist-size,#mist-example{color:#255d72;font-variant-numeric:tabular-nums}
+#mist-redraw,#mist-save-layer{width:100%;margin-top:10px}
+#mist-controls #mist-edit{background:#255d72;color:#fff;border-color:#255d72}
+#mist-controls #mist-edit:hover{background:#23485f}
+#mist-controls :is(.is-missing,#mist-missing,#mist-compat){color:#ac402d;font-size:13px;overflow-wrap:anywhere}
+.seq-part[data-theme=mist]{--tint:#daeeef;--shade:#1f5061}

@@ -10,7 +10,8 @@
   <link rel="stylesheet" href="studio-swiss.css?v=liubai1">
   <link rel="stylesheet" href="arcade.css?v=1">
   <link rel="stylesheet" href="winter.css?v=1">
-  <link rel="stylesheet" href="rain.css?v=scene2">
+  <link rel="stylesheet" href="mist.css?v=1">
+  <link rel="stylesheet" href="rain.css?v=mist1">
   <link rel="stylesheet" href="lyric-search.css?v=1">
   <link rel="stylesheet" href="sequence.css?v=2">
   <link rel="stylesheet" href="timing.css?v=1">
@@ -49,7 +50,7 @@
   <main id="workspace-studio" class="workspace workbench-view" aria-label="歌切制作">
     <section class="preview-column" aria-label="视频预览">
       <div class="section-heading">
-        <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option><option value="winter">冬日来信</option><option value="arcade">电玩街机</option></select></label></div>
+        <div class="preview-title"><h2>实时预览</h2><label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><option value="liubai">留白</option><option value="rain">雨落成诗</option><option value="winter">冬日来信</option><option value="mist">雾窗</option><option value="arcade">电玩街机</option></select></label></div>
         <div class="layout-toolbar studio-preview-tools">
           <button id="seq-toggle" class="button ghost" type="button" aria-expanded="false" aria-controls="seq-panel"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18M3 8h5v12H3zM11 8h10v12H11z"/></svg><span>主题编排</span></button>
           <button id="export-png" class="button ghost" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5M16 8h.1"/></svg>导出 PNG</button>
@@ -61,6 +62,9 @@
           <span>拖动框选歌词区域</span>
         </div><div class="winter-only" id="winter-overlay" tabindex="0" role="group" aria-label="拖动框选歌词区域，方向键微调，回车完成，Esc 取消" hidden>
           <div id="winter-box" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
+          <span>拖动框选歌词和译文区域</span>
+        </div><div class="mist-only" id="mist-overlay" tabindex="0" role="group" aria-label="拖动框选歌词区域，方向键微调，回车完成，Esc 取消" hidden>
+          <div id="mist-box" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
           <span>拖动框选歌词和译文区域</span>
         </div><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg><svg id="pendant-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="挂件拖动区域"></svg></div></div>
       <div class="transport">
@@ -202,6 +206,53 @@
           <input id="winter-shade" type="range" min="0" max="80" step="1" value="0">
         </div>
         <p class="field-note">导入歌词后，雪花会提前飘向笔画，按时间凝成原文。短句会自动加快。</p>
+      </section>
+      <section id="mist-controls" class="editor-section">
+        <div class="editor-section-title"><h3>雾窗</h3><small id="mist-example" hidden>示例循环中</small></div>
+        <label class="mist-tick"><input id="mist-useVideo" type="checkbox">用导入的视频作背景</label>
+        <p id="mist-video-note" class="field-note"></p>
+        <div id="mist-external">
+          <input id="mist-bg-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*,.mp4,.webm,.mov,.m4v" hidden>
+          <div class="mist-pair">
+            <button id="mist-bg-choose" class="button" type="button">选择窗景</button>
+            <button id="mist-bg-clear" class="button ghost" type="button">恢复夜景</button>
+          </div>
+          <p class="field-note" id="mist-bg-status" role="status"></p>
+          <div id="mist-missing" role="status" hidden></div>
+        </div>
+        <label for="mist-shade">窗景压暗<output id="mist-shade-value" for="mist-shade">0%</output></label>
+        <input id="mist-shade" type="range" min="0" max="80" step="1" value="0">
+        <div class="editor-section-title"><h4>歌词出现区域</h4><small id="mist-size">默认位置</small></div>
+        <div class="mist-pair">
+          <button id="mist-edit" type="button" class="button" aria-pressed="false" aria-controls="mist-overlay">框选区域</button>
+          <button id="mist-reset-area" class="button ghost" type="button">恢复默认</button>
+        </div>
+        <button id="mist-redraw" type="button" class="button ghost" hidden>重新框选</button>
+        <p id="mist-position-note" class="field-note" aria-live="polite"></p>
+        <div class="mist-pair">
+          <label class="mist-tick"><input type="checkbox" id="mist-whole">整窗起雾</label>
+          <label class="mist-tick"><input type="checkbox" id="mist-translation">显示译文</label>
+        </div>
+        <label for="mist-zoom">擦雾范围<output id="mist-zoom-value" for="mist-zoom"></output></label>
+        <input id="mist-zoom" type="range" min="40" max="140" step="1">
+        <div class="editor-section-title"><h4>擦雾方向</h4></div>
+        <div class="mist-pair">
+          <select id="mist-direction" aria-label="擦雾方向">
+            <option value="-1">六向随机</option><option value="0">↑ 向上</option>
+            <option value="1">↓ 向下</option><option value="2">↖ 左上</option>
+            <option value="3">↗ 右上</option><option value="4">↙ 左下</option>
+            <option value="5">↘ 右下</option>
+          </select>
+          <button id="mist-reshuffle" class="button ghost" type="button">换一组方向</button>
+        </div>
+        <label for="mist-speed">擦雾速度<output id="mist-speed-value" for="mist-speed"></output></label>
+        <input id="mist-speed" type="range" min=".5" max="2" step=".05">
+        <label for="mist-strength">雾量<output id="mist-strength-value" for="mist-strength"></output></label>
+        <input id="mist-strength" type="range" min="0" max="100" step="1">
+        <p class="field-note">快句共用一次擦雾，两句相隔 3.2 秒以上时重新擦开。</p>
+        <button id="mist-save-layer" class="button ghost" type="button">保存当前透明雾层 PNG</button>
+        <p class="field-note">仅含雾气和歌词。取消「整窗起雾」可只在歌词周围留雾。</p>
+        <p class="field-note" id="mist-compat" hidden>当前设备使用兼容绘制，水痕细节已简化。</p>
       </section>
       <section id="arcade-controls" class="editor-section">
         <div class="editor-section-title"><h3>电玩玩法</h3><small>1 BIT / 640 × 360</small></div>
@@ -815,7 +866,7 @@
   <script src="pendants.js?v=liubai1"></script>
   <script src="pendant-storage.js?v=1"></script>
   <script src="pendant-manager.js?v=seq1"></script>
-  <script src="studio-fonts.js?v=winter1"></script>
+  <script src="studio-fonts.js?v=mist1"></script>
   <script src="clip-waveform.js?v=25"></script>
   <script src="clip-range-drag.js?v=4"></script>
   <script src="clip-audio-segments.js"></script>
@@ -828,8 +879,8 @@
   <script src="concert-desk.js?v=25"></script>
   <script src="clip-panel.js?v=25"></script>
   <script src="liubai.js?v=timing1"></script>
-  <script src="rain-scene.js?v=scene2"></script>
-  <script src="rain-background.js?v=winter4"></script>
+  <script src="rain-scene.js?v=mist1"></script>
+  <script src="rain-background.js?v=mist1"></script>
   <script src="rain-theme.js?v=timing1"></script>
   <script src="arcade-engine.js?v=timing1"></script>
   <script src="winter-glyph.js?v=1"></script>
@@ -838,10 +889,11 @@
   <script src="winter-type.js?v=6"></script>
   <script src="winter-window.js?v=6"></script>
   <script src="winter-theme.js?v=6"></script>
-  <script src="theme-sequence.js?v=winter1"></script>
+  <script src="mist-theme.js?v=1"></script>
+  <script src="theme-sequence.js?v=mist1"></script>
   <script src="sequence-editor.js?v=2"></script>
   <script src="rain-export.js?v=seq1"></script>
   <script src="lyric-search.js?v=1"></script>
-  <script src="app.js?v=winter8"></script>
+  <script src="app.js?v=mist1"></script>
 </body>
 </html>
